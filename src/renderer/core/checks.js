@@ -1,7 +1,7 @@
 // Fit checks: does it all fit, open and leave room to walk?
 import { edges, overlapDepth, outsideBy, bounds, inside, segDist, toWorld, dist } from './geometry.js';
 import { defOf, footprint, wallBehind } from './items.js';
-import { swingArea, isDoor, OPENINGS, letter } from './room.js';
+import { swingArea, isDoor, openingName, letter } from './room.js';
 import { fmt } from './units.js';
 
 const quad = (it, x0, y0, x1, y1) => [toWorld(it, x0, y0), toWorld(it, x1, y0), toWorld(it, x1, y1), toWorld(it, x0, y1)];
@@ -32,7 +32,7 @@ export function runChecks(project) {
 
   const E = edges(room.points), doors = room.openings.filter(isDoor);
   for (const o of room.openings) {
-    const name = `${OPENINGS[o.kind].name} on wall ${letter(o.wall)}`, e = E[o.wall];
+    const name = `${openingName(o)} on wall ${letter(o.wall)}`, e = E[o.wall];
     for (const s of swingArea(room, o)) for (const q of solid) {
       if (q.z0 > o.height || q.def.mount === 'ceiling') continue;
       const hit = q.fp.some(p => overlapDepth(p, s.poly) > 0.03 && nearSwing(p, s));
@@ -41,7 +41,7 @@ export function runChecks(project) {
     const at = (t, n) => ({ x: e.a.x + e.dx * t + e.nx * n, y: e.a.y + e.dy * t + e.ny * n });
     const front = [at(o.offset + 0.05, 0), at(o.offset + o.width - 0.05, 0), at(o.offset + o.width - 0.05, isDoor(o) ? 0.45 : 0.3), at(o.offset + 0.05, isDoor(o) ? 0.45 : 0.3)];
     for (const q of solid) {
-      if (isDoor(o) && !swingArea(room, o).length && q.z0 < 1.8 && q.def.mount !== 'ceiling' && q.fp.some(p => overlapDepth(p, front) > 0.05)) add('bad', `${q.it.name} blocks the ${OPENINGS[o.kind].name.toLowerCase()} on wall ${letter(o.wall)}.`, [q.it.id], { opening: o.id });
+      if (isDoor(o) && !swingArea(room, o).length && q.z0 < 1.8 && q.def.mount !== 'ceiling' && q.fp.some(p => overlapDepth(p, front) > 0.05)) add('bad', `${q.it.name} blocks the ${openingName(o).toLowerCase()} on wall ${letter(o.wall)}.`, [q.it.id], { opening: o.id });
       if (!isDoor(o) && q.def.id !== 'curtains' && Math.min(q.z1, o.sill + o.height) - Math.max(q.z0, o.sill) > o.height * 0.4 && q.fp.some(p => overlapDepth(p, front) > 0.2)) add('warn', `${q.it.name} covers part of the window on wall ${letter(o.wall)}.`, [q.it.id], { opening: o.id });
     }
   }

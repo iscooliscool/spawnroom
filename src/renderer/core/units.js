@@ -4,7 +4,8 @@ export const IN = 0.0254, FT = 0.3048;
 
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 
-/** 3.8227 -> `12' 6 1/2"` or `3.823 m`. */
+export const UNITS = ['imperial', 'inches', 'metric'];
+/** 3.8227 -> `12' 6 1/2"`, `150 1/2"` or `3.823 m`. */
 export function fmt(m, units = 'imperial', { short = false } = {}) {
   if (!Number.isFinite(m)) return '-';
   const sign = m < 0 ? '-' : '';
@@ -16,6 +17,7 @@ export function fmt(m, units = 'imperial', { short = false } = {}) {
   }
   const den = short ? 2 : 8;
   let n = Math.round((m / IN) * den);
+  if (units === 'inches') { const w = Math.floor(n / den), k = n % den, g = k ? gcd(k, den) : 1; return `${n ? sign : ''}${[w || !k ? w : '', k ? `${k / g}/${den / g}` : ''].filter(x => x !== '').join(' ')}"`; }
   const ft = Math.floor(n / (12 * den));
   n -= ft * 12 * den;
   const whole = Math.floor(n / den), num = n % den;
@@ -74,6 +76,6 @@ export function parseLen(text, bare = 'ft') {
 }
 
 /** What a plain number should mean in a given kind of box. */
-export const bareUnit = (units, big) => (units === 'metric' ? (big ? 'm' : 'cm') : big ? 'ft' : 'in');
+export const bareUnit = (units, big) => (units === 'metric' ? (big ? 'm' : 'cm') : big && units !== 'inches' ? 'ft' : 'in');
 
 export const money = (n, cur = '$') => cur + Math.round(n).toLocaleString('en-US');

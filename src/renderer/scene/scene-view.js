@@ -10,7 +10,7 @@ import { buildGroup, disposeGroup, material } from '../core/parts.js';
 import { modelGeometry } from '../core/models.js';
 import { itemParts, defOf, lightOf, isLightSlot, snapMove, settle, riders, wallBehind, toWall, footprint, resize, editRoom, makeItem, nearestWall } from '../core/items.js';
 import { edges, inside, bounds, centroid, innerPoint, clamp, rad, normDeg, toWorld, segDist } from '../core/geometry.js';
-import { slideWall, tryPoints, OPENINGS } from '../core/room.js';
+import { slideWall, tryPoints, openingName, isDoor, opens } from '../core/room.js';
 import { fmt, fmtSmall } from '../core/units.js';
 import { Navigator } from './navigate.js';
 
@@ -34,7 +34,9 @@ export class SceneView {
     this.controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: null }; // right mouse looks around, see navigate.js
     this.controls.addEventListener('change', () => this.touch());
     this.labels = document.createElement('div'); this.labels.className = 'labels3d'; host.append(this.labels);
-    this.ray = new THREE.Raycaster(); this.items = new Map(); this.anim = []; this.lights = []; this.visible = false; this.quality = app.settings.quality; this.walking = false; this.keys = new Set(); this.eye = { x: 0, y: 0, yaw: 0, pitch: 0 }; this.nav = new Navigator(this);
+    this.ray = new THREE.Raycaster(); this.items = new Map(); this.anim = []; this.lights = []; this.visible = false; this.quality = app.settings.quality; this.walking = false; this.keys = new Set(); this.eye = { x: 0, y: 0, yaw: 0, pitch: 0 }; this.nav = new Navigator(this); this.ajar = new Map();
+    // something to stand on when you walk out of a door
+    this.yard = new THREE.Mesh(new THREE.CircleGeometry(60, 48).rotateX(-Math.PI / 2), material({ color: '#6f8f5c', tex: 'grass' })); const uv = this.yard.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 120, uv.getY(i) * 120); this.yard.position.y = -0.14; this.yard.receiveShadow = true; this.yard.visible = false; this.scene.add(this.yard);
     this.sizer = new ResizeObserver(() => this.resize()); this.sizer.observe(host);
     this.bind(); this.setQuality(this.quality);
     store.on(w => this.onStore(w));
@@ -57,7 +59,7 @@ export class SceneView {
     if (this.stale !== 'select') {
       if (rk !== this.roomKey) {
         this.roomKey = rk; this.roomRoot.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.userData.own) o.material.dispose(); }); this.roomRoot.clear();
-        this.room = buildRoom(p.room); this.roomRoot.add(this.room.root);
+        this.room = buildRoom(p.room); this.roomRoot.add(this.room.root); if (this.walking) for (const [id, d] of this.ajar) this.room.doors.get(id)?.(d.a);
       }
       const keep = new Set();
       for (const it of p.items) {
@@ -164,13 +166,13 @@ export class SceneView {
   /** Hides whatever stands between you and the room. */
   cutaway(cam, composed = !!this.composer) {
     if (!this.room) return;
-    const p = cam.position, H = store.project.room.height, within = inside({ x: p.x, y: p.z }, store.project.room.points) && p.y < H && p.y > 0;
+    const p = cam.position, H = store.project.room.height, within = inside({ x: p.x, y: p.z }, store.project.room.points) && p.y < H && p.y > 0 || (this.walking && cam === this.camera);
     this.sky.visible = within; this.scene.background = within ? null : composed ? this.bg : this.bgPlain;
     this.room.walls.forEach((w, i) => { const f = (p.x - w.e.a.x) * w.e.nx + (p.z - w.e.a.y) * w.e.ny; w.group.visible = within || f > -0.02; w.hidden = !w.group.visible; });
     const roofOff = !within && p.y > H * 0.98;
     for (const e of this.items.values()) if (!e.off) e.group.visible = !(e.wall >= 0 && this.room.walls[e.wall]?.hidden && !store.sel.has(e.it.id)) && !(roofOff && this.app.settings.hideCeiling !== false && defOf(store.project, e.it.kind).mount === 'ceiling' && !store.sel.has(e.it.id));
     for (const s of this.room.skies) s.visible = !within; this.room.sky.color.copy(this.sky.material.uniforms.low.value).multiplyScalar(0.85);
-    this.within = within;
+    this.within = within; this.yard.visible = within;
   }
   setTheme(bg) { // undo what tone mapping does to dark colours, so the background matches the rest of the window
     const c = new THREE.Color(bg), t = Math.min(c.r, c.g, c.b), up = t < 0.04 ? Math.sqrt(t / 6.25) - t : 0.04; this.bgPlain = c; this.bg = new THREE.Color(c.r + up, c.g + up, c.b + up); this.touch(); }
@@ -188,7 +190,7 @@ export class SceneView {
   stepFly(dt) { const f = this.fly; f.t = Math.min(1, f.t + dt / 0.45); const k = this.app.reduced ? 1 : 1 - (1 - f.t) ** 3; this.camera.position.lerpVectors(f.from, f.p.pos, k); this.controls.target.lerpVectors(f.ta, f.p.at, k); this.touch(); if (k >= 1) this.fly = null; }
 
   enterWalk() {
-    if (this.walking) return; this.nav.stop(); this.keys.clear();
+    if (this.walking) return; this.nav.stop(); this.keys.clear(); this.ajar.clear(); for (const o of store.project.room.openings) if (opens(o)) this.ajar.set(o.id, { a: o.open ? 1 : 0, to: o.open ? 1 : 0 });
     const r = store.project.room, door = r.openings.find(o => o.kind !== 'window'), c = innerPoint(r.points); let s = c;
     if (door) { const e = edges(r.points)[door.wall], m = door.offset + door.width / 2; s = { x: e.a.x + e.dx * m + e.nx * 0.45, y: e.a.y + e.dy * m + e.ny * 0.45 }; }
     if (this.blocked(s.x, s.y)) s = this.freeSpot(s);
@@ -197,21 +199,32 @@ export class SceneView {
     this.walking = true; this.controls.enabled = false; this.camera.fov = 68; this.camera.updateProjectionMatrix(); this.fly = null; store.select([]); this.app.onWalk?.(true); this.canvas.focus(); this.lock(); this.touch();
   }
   lock() { if (this.app.settings.test) return; const p = this.canvas.requestPointerLock?.(); p?.catch?.(() => {}); }
-  leaveWalk() { if (!this.walking) return; this.walking = false; this.keys.clear(); if (document.pointerLockElement === this.canvas) document.exitPointerLock(); this.controls.enabled = true; this.camera.fov = 42; this.camera.updateProjectionMatrix(); if (this.saved) { this.camera.position.copy(this.saved.pos); this.controls.target.copy(this.saved.at); this.controls.update(); } this.app.onWalk?.(false); this.touch(); }
+  leaveWalk() { if (!this.walking) return; this.walking = false; this.aim = null; for (const o of store.project.room.openings) this.room?.doors.get(o.id)?.(o.open ? 1 : 0); this.shadows(); // doors go back to how you left them in the design
+    this.keys.clear(); if (document.pointerLockElement === this.canvas) document.exitPointerLock(); this.controls.enabled = true; this.camera.fov = 42; this.camera.updateProjectionMatrix(); if (this.saved) { this.camera.position.copy(this.saved.pos); this.controls.target.copy(this.saved.at); this.controls.update(); } this.app.onWalk?.(false); this.touch(); }
   blocked(x, y, r = 0.2) {
-    const p = store.project, q = { x, y };
-    if (!inside(q, p.room.points) || edges(p.room.points).some(e => segDist(q, e.a, e.b).d < r)) return true;
+    const p = store.project, q = { x, y }, T = p.room.thickness, E = edges(p.room.points);
+    const through = p.room.openings.some(o => { if (!isDoor(o) || (opens(o) && !(this.ajar.get(o.id)?.a > 0.6))) return false; const e = E[o.wall], k = Math.min(r, o.width / 2 - 0.05), t = (x - e.a.x) * e.dx + (y - e.a.y) * e.dy, n = (x - e.a.x) * e.nx + (y - e.a.y) * e.ny; return t > o.offset + k && t < o.offset + o.width - k && n > -T - r - 0.03 && n < r + 0.03; });
+    if (!through) { const near = Math.min(...E.map(e => segDist(q, e.a, e.b).d)); if (inside(q, p.room.points) ? near < r : near < T + r || near > 9) return true; }
     return p.items.some(it => { const d = defOf(p, it.kind); if (it.hidden || d.flat || d.mount === 'ceiling' || it.elev > 1.5 || it.elev + it.h < 0.3 || it.elev > 0.3) return false; return footprint(p, it).some(f => inside(q, f) || f.some((c, i) => segDist(q, c, f[(i + 1) % f.length]).d < r)); });
   }
   freeSpot(from) { const b = bounds(store.project.room.points); let best = innerPoint(store.project.room.points), bd = Infinity; for (let i = 0; i < 30; i++) for (let j = 0; j < 30; j++) { const q = { x: b.x0 + (b.w * (i + 0.5)) / 30, y: b.y0 + (b.h * (j + 0.5)) / 30 }, d = Math.hypot(q.x - from.x, q.y - from.y); if (d < bd && !this.blocked(q.x, q.y)) { bd = d; best = q; } } return best; }
+  /** The door you're looking at, if it's within reach. */
+  aimDoor() {
+    this.camera.updateMatrixWorld(); this.ray.setFromCamera(new THREE.Vector2(0, 0), this.camera); const roots = [...[...this.items.values()].filter(e => e.group.visible).map(e => e.group), ...this.room.walls.map(w => w.group)];
+    const h = this.ray.intersectObjects(roots, true).find(q => q.object.userData.item || q.object.userData.pick), id = h && h.distance < 2.6 && h.object.userData.pick?.type === 'opening' ? h.object.userData.pick.id : null, aim = this.ajar.has(id) ? id : null, say = aim && (this.ajar.get(aim).to ? 'Close' : 'Open');
+    if (aim !== this.aim || say !== this.said) { this.aim = aim; this.said = say; this.app.onAim?.(say); }
+  }
+  useDoor() { const d = this.ajar.get(this.aim); if (!d) return; d.to = d.to ? 0 : 1; this.aimDoor(); this.touch(); }
   walk(dt) {
+    for (const [id, d] of this.ajar) if (d.a !== d.to) { d.a = this.app.reduced ? d.to : d.to ? Math.min(1, d.a + dt * 2.6) : Math.max(0, d.a - dt * 2.6); this.room?.doors.get(id)?.(d.a * d.a * (3 - 2 * d.a)); this.shadows(); this.touch(); }
+    this.wait = (this.wait || 0) + dt; if (this.wait > 0.08 && this.room) { this.wait = 0; this.aimDoor(); }
     const k = this.keys, e = this.eye, f = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0), s = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0), t = (k.has('ArrowRight') ? 1 : 0) - (k.has('ArrowLeft') ? 1 : 0);
     if (t) { e.yaw += t * dt * 1.9; this.touch(); }
     const crouch = k.has('KeyC') || k.has('ControlLeft'), up = (crouch ? 0.55 : 1) * (this.app.settings.eye || 1.65); if (Math.abs(e.up - up) > 0.003) { e.up += (up - e.up) * Math.min(1, dt * 12); this.touch(); }
     if (f || s) {
       const v = (k.has('ShiftLeft') ? 2.9 : 1.5) * dt / Math.hypot(f, s), dx = (Math.sin(e.yaw) * f + Math.cos(e.yaw) * s) * v, dy = (-Math.cos(e.yaw) * f + Math.sin(e.yaw) * s) * v, stuck = this.blocked(e.x, e.y);
-      if (stuck || !this.blocked(e.x + dx, e.y)) if (inside({ x: e.x + dx, y: e.y }, store.project.room.points)) e.x += dx;
-      if (stuck || !this.blocked(e.x, e.y + dy)) if (inside({ x: e.x, y: e.y + dy }, store.project.room.points)) e.y += dy;
+      const free = (x, y) => (stuck ? inside({ x, y }, store.project.room.points) : !this.blocked(x, y)); if (free(e.x + dx, e.y)) e.x += dx;
+      if (free(e.x, e.y + dy)) e.y += dy;
       this.touch();
     }
     this.camera.position.set(e.x, Math.min(e.up, store.project.room.height - 0.08), e.y); this.camera.rotation.set(e.pitch, -e.yaw, 0, 'YXZ');
@@ -237,7 +250,7 @@ export class SceneView {
     document.addEventListener('mousemove', ev => { if (!this.walking || document.pointerLockElement !== c) return; this.look(ev.movementX, ev.movementY); });
     document.addEventListener('pointerlockchange', () => { if (!this.walking || document.pointerLockElement === c) return; if (document.hasFocus()) this.leaveWalk(); else this.app.onWalk?.(true, true); }); // Esc lets go of the mouse and leaves in one press
     c.addEventListener('wheel', ev => { ev.preventDefault(); if (!this.walking) this.nav.wheel(ev); }, { passive: false });
-    addEventListener('keydown', ev => { if (!this.walking || /INPUT|TEXTAREA|SELECT/.test(ev.target.tagName)) return; if (ev.code === 'Escape') return this.leaveWalk(); this.keys.add(ev.code); if (/Arrow|Space/.test(ev.code)) ev.preventDefault(); });
+    addEventListener('keydown', ev => { if (!this.walking || /INPUT|TEXTAREA|SELECT/.test(ev.target.tagName)) return; if (ev.code === 'Escape') return this.leaveWalk(); if (ev.code === 'KeyE') { if (!ev.repeat) this.useDoor(); return; } this.keys.add(ev.code); if (/Arrow|Space/.test(ev.code)) ev.preventDefault(); });
     addEventListener('keyup', ev => this.keys.delete(ev.code)); addEventListener('blur', () => this.keys.clear());
   }
   look(mx, my) { const k = 0.0024 * (this.app.settings.lookSpeed || 1); this.eye.yaw += mx * k; this.eye.pitch = clamp(this.eye.pitch - my * k, -1.4, 1.4); this.touch(); }
@@ -245,7 +258,7 @@ export class SceneView {
   down(ev) {
     this.canvas.focus({ preventScroll: true });
     this.press = { x: ev.clientX, y: ev.clientY, b: ev.button, moved: false };
-    if (this.walking) { if (document.pointerLockElement !== this.canvas && ev.button === 0) { this.lock(); this.press.look = true; this.canvas.setPointerCapture(ev.pointerId); } return; }
+    if (this.walking) { if (document.pointerLockElement === this.canvas) { if (ev.button === 0) this.useDoor(); } else if (ev.button === 0) { this.lock(); this.press.look = true; this.canvas.setPointerCapture(ev.pointerId); } return; }
     if (ev.button === 2) { this.canvas.setPointerCapture(ev.pointerId); return; }
     if (ev.button !== 0) { this.nav.retarget(); return; }
     if (this.app.placing) { this.controls.enabled = false; return; }
@@ -348,7 +361,7 @@ export class SceneView {
       line([[e.a.x, 0.01, e.a.y], [e.b.x, 0.01, e.b.y], [e.b.x, H, e.b.y], [e.a.x, H, e.a.y]], AMBER, true); this.tags.push({ at: [m.x, H, m.y], up: 22, text: fmt(e.len, u) });
       const g = new THREE.ConeGeometry(1, 2.2, 18), k = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: AMBER, depthTest: false, transparent: true, toneMapped: false })); k.position.set(m.x + e.nx * 0.18, H * 0.35, m.y + e.ny * 0.18); k.quaternion.setFromUnitVectors(UP, new V3(e.nx, 0, e.ny)); k.renderOrder = 60; k.userData = { knob: true, cursor: 'move', name: 'wall', start: ev => this.wallDrag(part.i, ev) }; this.gizmo.add(k); this.handles.push(k);
     }
-    if (part?.type === 'opening') { const o = room.openings.find(q => q.id === part.id); if (o) { const e = edges(room.points)[o.wall], P = (t, y) => [e.a.x + e.dx * t + e.nx * 0.03, y, e.a.y + e.dy * t + e.ny * 0.03]; line([P(o.offset, o.sill), P(o.offset + o.width, o.sill), P(o.offset + o.width, o.sill + o.height), P(o.offset, o.sill + o.height)], AMBER, true); this.tags.push({ at: P(o.offset + o.width / 2, o.sill + o.height), up: 18, text: `${OPENINGS[o.kind].name} ${fmtSmall(o.width, u)} × ${fmtSmall(o.height, u)}` }); } }
+    if (part?.type === 'opening') { const o = room.openings.find(q => q.id === part.id); if (o) { const e = edges(room.points)[o.wall], P = (t, y) => [e.a.x + e.dx * t + e.nx * 0.03, y, e.a.y + e.dy * t + e.ny * 0.03]; line([P(o.offset, o.sill), P(o.offset + o.width, o.sill), P(o.offset + o.width, o.sill + o.height), P(o.offset, o.sill + o.height)], AMBER, true); this.tags.push({ at: P(o.offset + o.width / 2, o.sill + o.height), up: 18, text: `${openingName(o)} ${fmtSmall(o.width, u)} × ${fmtSmall(o.height, u)}` }); } }
     this.colorGizmo();
   }
   colorGizmo() { for (const h of this.handles || []) h.material.color.set(h === this.hot ? '#ffffff' : AMBER); }

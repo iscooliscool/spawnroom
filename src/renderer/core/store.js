@@ -1,5 +1,5 @@
 import { newRoom, shapePoints, OPENINGS } from './room.js';
-import { FT } from './units.js';
+import { FT, UNITS } from './units.js';
 
 export const FORMAT = 1;
 const KINDS = new Set(Object.keys(OPENINGS));
@@ -21,7 +21,7 @@ export function readProject(raw) {
   const good = q => q && typeof q === 'object' && [q.w, q.d, q.h].every(v => Number.isFinite(v) && v > 0 && v < 100) && [q.x ?? 0, q.y ?? 0, q.z ?? 0].every(Number.isFinite);
   out.objects = Object.fromEntries(Object.entries(out.objects).filter(([, o]) => o && Array.isArray(o.parts) && o.parts.length && o.parts.length < 2000 && o.parts.every(good) && good(o)));
   out.assets = Object.fromEntries(Object.entries(out.assets).filter(([, a]) => a && typeof a.data === 'string' && /^data:/.test(a.data)));
-  out.name = String(out.name || 'My room').slice(0, 80); out.units = out.units === 'metric' ? 'metric' : 'imperial';
+  out.name = String(out.name || 'My room').slice(0, 80); out.units = UNITS.includes(out.units) ? out.units : 'imperial';
   out.room.openings = out.room.openings.filter(o => KINDS.has(o.kind) && [o.offset, o.width, o.height, o.sill].every(Number.isFinite));
   out.items = (Array.isArray(p.items) ? p.items : []).filter(i => i && typeof i.kind === 'string' && [i.x, i.y, i.w, i.d, i.h].every(Number.isFinite)).map(i => ({ rot: 0, elev: 0, ...i, id: String(i.id) }));
   return out;

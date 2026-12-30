@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { edges, lineHit, inside, dist } from '../core/geometry.js';
 import { material } from '../core/parts.js';
-import { OPENINGS, isDoor } from '../core/room.js';
+import { isDoor, frameOf, styleOf, glassOf, GLASS, SILL } from '../core/room.js';
 
 const TRIM = { color: '#f5f4f0', tex: 'none', rough: 0.55 };
 
@@ -40,34 +40,50 @@ function face(x0, x1, H, ops) {
 }
 
 function openingMesh(o, T) {
-  const g = new THREE.Group(), frame = material({ ...TRIM, ...(o.frame ? { color: o.frame } : {}) }), W = o.width, H = o.height, add = (w, h, d, x, y, z, m, name) => { const q = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); q.position.set(x, y, z); q.castShadow = !m.transparent; q.receiveShadow = true; q.name = name || ''; g.add(q); return q; };
-  const f = 0.06, z = 0.008; // z = 0 is the inside face of the wall, -T the outside
-  const glass = material({ color: '#d6e8ef', tex: 'none', rough: 0.04, opacity: 0.14 });
-  // casing on the inside face
-  add(f, H + f, 0.018, -f / 2, (H + f) / 2, z, frame); add(f, H + f, 0.018, W + f / 2, (H + f) / 2, z, frame); add(W, f, 0.018, W / 2, H + f / 2, z, frame);
+  const moves = [], g = new THREE.Group(), frame = material({ ...TRIM, ...(o.frame ? { color: o.frame } : {}) }), W = o.width, H = o.height, add = (w, h, d, x, y, z, m, name) => { const q = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); q.position.set(x, y, z); q.castShadow = !m.transparent; q.receiveShadow = true; q.name = name || ''; g.add(q); return q; };
+  const { w: f, d: fd } = frameOf(o); // z = 0 is the inside face of the wall, -T the outside
+  const pane = k => { const { name, ...m } = GLASS[k]; return material({ tex: 'none', ...m }); }, glass = pane('clear');
+  // trim on both faces of the wall
+  if (f > 0.001) for (const z of [fd / 2 - 0.001, -T - fd / 2 + 0.001]) { add(f, H + f, fd, -f / 2, (H + f) / 2, z, frame); add(f, H + f, fd, W + f / 2, (H + f) / 2, z, frame); add(W, f, fd, W / 2, H + f / 2, z, frame); }
   if (o.kind === 'window') {
-    add(W + f * 2 + 0.04, 0.03, 0.07, W / 2, -0.015, 0.03, frame);
-    const s = 0.04, d = 0.035, y = -T * 0.5;
-    add(s, H, d, s / 2, H / 2, y, frame); add(s, H, d, W - s / 2, H / 2, y, frame); add(W, s, d, W / 2, s / 2, y, frame); add(W, s, d, W / 2, H - s / 2, y, frame); add(W, s, d, W / 2, H / 2, y, frame);
-    if (W > 1.1) add(s, H, d, W / 2, H / 2, y, frame);
-    add(W - s, H - s, 0.006, W / 2, H / 2, y, glass);
+    const look = styleOf(o), s = look === 'picture' || look === 'tall' ? 0.05 : 0.04, d = 0.035, y = -T * 0.5;
+    if (look === 'classic') add(W + f * 2 + 0.04, 0.03, fd + 0.05, W / 2, -0.015, (fd + 0.05) / 2 - 0.005, frame);
+    else if (look === 'sill') { const deep = o.sillD ?? SILL; add(W + f * 2 + 0.06, 0.032, deep + T * 0.4, W / 2, -0.016, (deep - T * 0.4) / 2, frame); add(W + f * 2, 0.07, 0.016, W / 2, -0.067, 0.008, frame); }
+    else if (f > 0.001) for (const z of [fd / 2 - 0.001, -T - fd / 2 + 0.001]) add(W + f * 2, f, fd, W / 2, -f / 2, z, frame);
+    const box = (x0, x1, y0, y1, z, w = s) => { add(w, y1 - y0, d, x0 + w / 2, (y0 + y1) / 2, z, frame); add(w, y1 - y0, d, x1 - w / 2, (y0 + y1) / 2, z, frame); add(x1 - x0, w, d, (x0 + x1) / 2, y0 + w / 2, z, frame); add(x1 - x0, w, d, (x0 + x1) / 2, y1 - w / 2, z, frame); add(x1 - x0 - w, y1 - y0 - w, 0.006, (x0 + x1) / 2, (y0 + y1) / 2, z, glass); };
+    if (look === 'slider') { box(0, W / 2 + s / 2, 0, H, y + 0.02); box(W / 2 - s / 2, W, 0, H, y - 0.02); }
+    else if (look === 'casement') for (const k of [0, 1]) { box((k * W) / 2, ((k + 1) * W) / 2, 0, H, y); add(0.05, 0.012, 0.03, W * (k ? 0.75 : 0.25), s + 0.01, y + 0.03, frame); }
+    else {
+      box(0, W, 0, H, y); const bar = (w, h, x, v) => add(w, h, d * 0.8, x, v, y, frame);
+      if (look === 'plain' || look === 'classic' || look === 'sill') { bar(W, s, W / 2, H / 2); if (W > 1.1) bar(s, H, W / 2, H / 2); }
+      if (look === 'grid') { const nx = Math.max(2, Math.round(W / 0.3)), ny = Math.max(2, Math.round(H / 0.3)); for (let k = 1; k < nx; k++) bar(0.02, H, (W * k) / nx, H / 2); for (let k = 1; k < ny; k++) bar(W, 0.02, W / 2, (H * k) / ny); }
+      if (look === 'tall') bar(W, s, W / 2, H * 0.72);
+    }
   } else if (o.kind === 'sliding') {
-    const s = 0.055; for (const [k, y] of [[0, -T * 0.35], [1, -T * 0.65]]) { const x = k * W / 2, w = W / 2 + (k ? 0 : s); add(s, H, 0.03, x + s / 2, H / 2, y, frame); add(s, H, 0.03, x + w - s / 2, H / 2, y, frame); add(w, s, 0.03, x + w / 2, s / 2, y, frame); add(w, s, 0.03, x + w / 2, H - s / 2, y, frame); add(w - s, H - s, 0.006, x + w / 2, H / 2, y, glass); }
+    const s = 0.055; for (const [k, y] of [[0, -T * 0.35], [1, -T * 0.65]]) { const x = k * W / 2, w = W / 2 + (k ? 0 : s), from = g.children.length; add(s, H, 0.03, x + s / 2, H / 2, y, frame); add(s, H, 0.03, x + w - s / 2, H / 2, y, frame); add(w, s, 0.03, x + w / 2, s / 2, y, frame); add(w, s, 0.03, x + w / 2, H - s / 2, y, frame); add(w - s, H - s, 0.006, x + w / 2, H / 2, y, glass); if (!k) { const pane = g.children.slice(from), at = pane.map(q => q.position.x); moves.push(a => pane.forEach((q, i) => (q.position.x = at[i] + a * (W / 2 - s)))); } }
   } else if (o.kind !== 'archway') {
-    const leaf = material({ color: o.color || '#f0eee8', tex: o.tex || 'none', rough: 0.5 }), knob = material({ color: '#b9bec5', metal: 1, rough: 0.25 }), swings = OPENINGS[o.kind].swings, n = o.kind === 'door' ? 1 : 2;
+    const leaf = material({ color: o.color || '#f0eee8', tex: o.tex || 'none', rough: 0.5 }), knob = material({ color: '#b9bec5', metal: 1, rough: 0.25 }), n = o.kind === 'door' ? 1 : 2;
     for (let k = 0; k < n; k++) {
       const w = W / n - 0.004, piv = new THREE.Group(), start = n === 2 ? k === 0 : o.hinge !== 'right';
       const panel = (pw, ph, x, y) => { const q = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, 0.044), leaf); q.position.set(x, y, 0); q.castShadow = true; piv.add(q); };
       const dir = start ? 1 : -1, cx = (dir * w) / 2;
+      const gl = glassOf(o);
+      if (gl) { // a slim frame in the door's color around one big pane
+        const e = Math.min(0.07, w * 0.14), y0 = 0.006, y1 = H - 0.006, bit = (bw, bh, x, y, m) => { const q = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, m === leaf ? 0.036 : 0.01), m); q.position.set(x, y, 0); q.castShadow = m === leaf; q.receiveShadow = true; piv.add(q); };
+        bit(e, y1 - y0, dir * (e / 2), H / 2, leaf); bit(e, y1 - y0, dir * (w - e / 2), H / 2, leaf); bit(w - e * 2, e, cx, y1 - e / 2, leaf); bit(w - e * 2, e * 1.7, cx, y0 + e * 0.85, leaf); bit(w - e * 2, y1 - y0 - e * 2.7, cx, (y0 + e * 1.7 + y1 - e) / 2, pane(gl));
+      } else {
       const slab = new THREE.Mesh(new THREE.BoxGeometry(w, H - 0.012, 0.036), leaf); slab.position.set(cx, H / 2, 0); slab.castShadow = slab.receiveShadow = true; piv.add(slab);
       const pw = w * 0.7; panel(pw, H * 0.4, cx, H * 0.72); panel(pw, H * 0.32, cx, H * 0.27);
-      const kn = new THREE.Mesh(new THREE.SphereGeometry(0.028, 16, 12), knob); kn.position.set(dir * (w - 0.06), 0.95, 0.045); piv.add(kn); const k2 = kn.clone(); k2.position.z = -0.045; piv.add(k2);
+      }
+      const kn = new THREE.Mesh(new THREE.SphereGeometry(0.028, 16, 12), knob); kn.position.set(dir * (w - (gl ? 0.035 : 0.06)), 0.95, 0.045); piv.add(kn); const k2 = kn.clone(); k2.position.z = -0.045; piv.add(k2);
       const inward = o.swing !== 'out';
       piv.position.set((start ? (W / n) * k : (W / n) * (k + 1)) + dir * 0.002, 0, inward ? -0.02 : -T + 0.02);
-      if (swings && o.open) piv.rotation.y = dir * (inward ? -1 : 1) * (Math.PI / 2) * (o.open === true ? 0.9 : o.open);
+      moves.push(a => (piv.rotation.y = dir * (inward ? -1 : 1) * (Math.PI / 2) * 0.92 * a));
       g.add(piv);
     }
   }
+  /** 0 is shut, 1 is wide open */
+  g.userData.open = a => moves.forEach(m => m(a)); if (o.open) g.userData.open(1);
   return g;
 }
 
@@ -84,7 +100,7 @@ export function buildRoom(room) {
   const block = (g, m4) => { const c = new THREE.Mesh(g, invisible); if (m4) c.applyMatrix4(m4); c.castShadow = true; c.userData.caster = true; root.add(c); };
 
   // daylight behind the glass when you look in from outside; from inside you see the real sky
-  const sky = new THREE.MeshBasicMaterial({ color: '#cfe2f2' }), skies = [];
+  const sky = new THREE.MeshBasicMaterial({ color: '#cfe2f2' }), skies = [], doors = new Map();
 
   E.forEach((e, i) => {
     const g = new THREE.Group(), ops = room.openings.filter(o => o.wall === i), A = out[i], B = out[(i + 1) % E.length];
@@ -107,12 +123,12 @@ export function buildRoom(room) {
       const m = trim.clone(); m.side = THREE.DoubleSide; const jm = new THREE.Mesh(r.geo(), m); jm.userData.own = true; jm.receiveShadow = true; g.add(jm);
     }
     if (room.trim?.on !== false) {
-      const cuts = ops.filter(o => o.sill < 0.12).map(o => [o.offset - 0.06, o.offset + o.width + 0.06]).sort((a, b) => a[0] - b[0]); let x = 0;
+      const cuts = ops.filter(o => o.sill < 0.12).map(o => [o.offset - frameOf(o).w, o.offset + o.width + frameOf(o).w]).sort((a, b) => a[0] - b[0]); let x = 0;
       for (const [a, b] of [...cuts, [e.len, e.len]]) { if (a - x > 0.02) { const s = new THREE.Mesh(new THREE.BoxGeometry(a - x, 0.09, 0.014), trim); s.position.set((a + x) / 2, 0.045, 0.007); s.receiveShadow = true; holder.add(s); } x = Math.max(x, b); }
     }
     for (const o of ops) {
       if (o.kind === 'window' || o.kind === 'sliding') { const s = new THREE.Mesh(new THREE.PlaneGeometry(o.width, o.height), sky); s.position.set(o.offset + o.width / 2, o.sill + o.height / 2, -T + 0.004); s.userData.sky = true; holder.add(s); skies.push(s); }
-      const om = openingMesh(o, T); om.position.set(o.offset, o.sill, 0);
+      const om = openingMesh(o, T); om.position.set(o.offset, o.sill, 0); doors.set(o.id, om.userData.open);
       om.traverse(c => { c.userData.pick = { type: 'opening', id: o.id }; }); holder.add(om);
       const hit = new THREE.Mesh(new THREE.PlaneGeometry(o.width, o.height), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide })); hit.position.set(o.offset + o.width / 2, o.sill + o.height / 2, -0.01); hit.userData.pick = { type: 'opening', id: o.id }; hit.userData.own = true; hit.userData.quiet = true; holder.add(hit);
     }
@@ -125,5 +141,5 @@ export function buildRoom(room) {
   const slab = new THREE.Mesh(new THREE.ExtrudeGeometry(new THREE.Shape(out.map(p => new THREE.Vector2(p.x, -p.y))), { depth: 0.1, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, -0.131, 0), edge); root.add(slab);
   // the roof that keeps the sun out reaches past the walls, so no light leaks in at the corners
   block(new THREE.ShapeGeometry(new THREE.Shape(outerPoints({ ...room, thickness: T + 0.05 }).map(p => new THREE.Vector2(p.x, p.y)))).rotateX(Math.PI / 2).translate(0, H + 0.01, 0));
-  return { root, walls, floor, ceiling, sky, skies, inside: p => inside(p, room.points) };
+  return { root, walls, floor, ceiling, sky, skies, doors, inside: p => inside(p, room.points) };
 }

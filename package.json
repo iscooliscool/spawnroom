@@ -1,7 +1,7 @@
 {
   "name": "spawnroom",
   "productName": "Spawnroom",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Design your gaming room, or any room: exact 2D floor plan, live 3D, and Claude to build it for you.",
   "main": "dist/main.cjs",
   "author": "iscooliscool",

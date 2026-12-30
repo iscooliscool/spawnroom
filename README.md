@@ -9,7 +9,7 @@
 
 ## What you can do
 
-**Get the room exactly right.** Type a size, pick a shape, or draw your walls corner by corner. Click any measurement to type the real number: `12' 6 1/2"`, `3.82 m` and `150"` all work. Add doors that swing, windows, closets and open doorways.
+**Get the room exactly right.** Type a size, pick a shape, or draw your walls corner by corner. Click any measurement to type the real number: `12' 6 1/2"`, `3.82 m` and `150"` all work. Add doors (solid, clear, frosted or tinted glass), nine kinds of windows, closets and open doorways, with frames as thick as you like. Show sizes in feet and inches, inches only, or meters.
 
 ![The floor plan with distances to every wall](docs/plan.png)
 
@@ -56,7 +56,7 @@ Needs 64-bit Windows 10 or 11. On a weak laptop, set the 3D quality to Low.
 | `O` `N` | Door, window |
 | `M` `B` | Measure, paint |
 | `R` | Turn 90° |
-| `G` | Walk inside |
+| `G` | Walk inside (`E` opens doors) |
 | `Alt` while dragging | Skip snapping |
 | `Ctrl+D` `Ctrl+Z` | Duplicate, undo |
 

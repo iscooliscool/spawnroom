@@ -8,7 +8,7 @@ test('reads every way people type a length', () => {
   const m = [["12'6\"", 12.5 * FT], ["12' 6 1/2\"", 12 * FT + 6.5 * 0.0254], ['12ft 6in', 12.5 * FT], ['12 6', 12.5 * FT], ["12'", 12 * FT], ['12.5', 12.5 * FT], ['150"', 150 * 0.0254], ['3.2m', 3.2], ['320 cm', 3.2], ['3200mm', 3.2], ['3,2 m', 3.2], ['5 feet 3 inches', 5.25 * FT], ["12’ 6”", 12.5 * FT], ['1/2"', 0.0127]];
   for (const [t, v] of m) near(c.parseLen(t, 'ft'), v, 1e-9); near(c.parseLen('30', 'in'), 0.762, 1e-9); near(c.parseLen('5 1/2', 'in'), 5.5 * 0.0254, 1e-9); for (const t of ['', 'abc', '12x', '--3']) assert.equal(c.parseLen(t), null);
 });
-test('what is shown can be typed back in', () => { for (const u of ['imperial', 'metric']) for (let i = 1; i < 400; i++) { const v = i * 0.0317; near(c.parseLen(c.fmt(v, u), 'ft'), v, 0.0017); near(c.parseLen(c.fmtSmall(v, u), 'in'), v, 0.0017); } });
+test('what is shown can be typed back in', () => { for (const u of c.UNITS) for (let i = 1; i < 400; i++) { const v = i * 0.0317; near(c.parseLen(c.fmt(v, u), 'ft'), v, 0.0017); near(c.parseLen(c.fmtSmall(v, u), 'in'), v, 0.0017); } });
 test('wall lengths are exact and corners stay square', () => {
   for (const k of Object.keys(c.SHAPES)) { const r = c.newRoom(c.shapePoints(k, 6, 5, 2, 1.5)); assert.ok(c.signedArea(r.points) > 0, k); for (let i = 0; i < r.points.length; i++) { const q = structuredClone(r), L = c.edges(q.points)[i].len + 0.37; if (c.setWallLength(q, i, L) === null) near(c.edges(q.points)[i].len, L, 1e-9); } }
   const r = c.newRoom(c.shapePoints('l', 6, 5, 2, 1.5)); c.setWallLength(r, 0, 5); for (const e of c.edges(r.points)) near(Math.min(Math.abs(e.dx), Math.abs(e.dy)), 0, 1e-9);

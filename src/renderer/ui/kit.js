@@ -29,7 +29,7 @@ export function pop(anchor, content, { cls = '', onclose, side = 'bottom', focus
 }
 export const popOpen = () => !!openPop;
 export function menu(anchor, items) {
-  const list = h('div.menu', { role: 'menu' }, items.filter(Boolean).map(i => (i === '-' ? h('hr') : h('button', { type: 'button', role: 'menuitem', disabled: i.off, class: i.danger ? 'danger' : '', onclick: () => { closePop(); i.run(); } }, i.ic ? icon(i.ic, 16) : h('span.ic'), h('span.grow', {}, i.label), i.key && h('kbd', {}, i.key)))));
+  const list = h('div.menu', { role: 'menu' }, items.filter(Boolean).map(i => (i === '-' ? h('hr') : h('button', { type: 'button', role: 'menuitem', disabled: i.off, class: i.danger ? 'danger' : '', onclick: () => { closePop(); i.run(); } }, i.pic || (i.ic ? icon(i.ic, 16) : h('span.ic')), h('span.grow', {}, i.label), i.key && h('kbd', {}, i.key)))));
   list.addEventListener('keydown', e => { const b = [...list.querySelectorAll('button:not(:disabled)')], k = b.indexOf(document.activeElement); if (e.key === 'ArrowDown') { b[(k + 1) % b.length].focus(); e.preventDefault(); } if (e.key === 'ArrowUp') { b[(k + b.length - 1) % b.length].focus(); e.preventDefault(); } });
   return pop(anchor, list, { cls: 'menu-pop' });
 }
@@ -46,7 +46,7 @@ export function toast(text, action) { document.querySelector('.toast')?.remove()
 export function lenInput(value, set, { big, label, min = 0, small } = {}) {
   const u = () => store.project.units, show = v => (big ? fmt(v, u()) : fmtSmall(v, u())); let cur = value, busy = false;
   const el = h('input.len', { type: 'text', value: show(value), 'aria-label': label, spellcheck: false, class: small ? 'small' : '' });
-  const go = () => { if (busy || el.value.trim() === show(cur)) return true; const v = parseLen(el.value, bareUnit(u(), big)); if (v === null || v < min || !Number.isFinite(v)) { el.classList.add('wrong'); el.title = u() === 'metric' ? 'Try 3.2 m or 80 cm' : `Try 12' 6" or 30"`; return false; } el.classList.remove('wrong'); el.title = ''; busy = true; const err = set(v); busy = false; // closing a pop-up fires 'change' again
+  const go = () => { if (busy || el.value.trim() === show(cur)) return true; const v = parseLen(el.value, bareUnit(u(), big)); if (v === null || v < min || !Number.isFinite(v)) { el.classList.add('wrong'); el.title = u() === 'metric' ? 'Try 3.2 m or 80 cm' : u() === 'inches' ? 'Try 30 or 30 1/2' : `Try 12' 6" or 30"`; return false; } el.classList.remove('wrong'); el.title = ''; busy = true; const err = set(v); busy = false; // closing a pop-up fires 'change' again
     if (typeof err === 'string') { toast(err); el.value = show(cur); return false; } cur = v; el.value = show(v); return true; };
   el.addEventListener('focus', () => el.select()); el.addEventListener('change', () => { if (!go()) setTimeout(() => { if (document.activeElement !== el) { el.value = show(cur); el.classList.remove('wrong'); } }, 1500); });
   el.addEventListener('keydown', e => { if (e.key === 'Enter') { go(); el.select(); } if (e.key === 'Escape') { el.value = show(cur); el.blur(); e.stopPropagation(); } if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); const s = (u() === 'metric' ? 0.01 : 0.0254) * (e.shiftKey ? 10 : 1) * (e.key === 'ArrowUp' ? 1 : -1); el.value = show(Math.max(min, cur + s)); go(); } }); return el;
@@ -56,6 +56,18 @@ export function numInput(value, set, { min = -Infinity, max = Infinity, step = 1
 export function slider(value, { min, max, step, label, live, done, show = v => v }) { const out = h('output', {}, show(value)), el = h('input', { type: 'range', min, max, step, value, 'aria-label': label }); el.style.setProperty('--p', ((value - min) / (max - min)) * 100 + '%'); el.addEventListener('input', () => { const v = +el.value; el.style.setProperty('--p', ((v - min) / (max - min)) * 100 + '%'); out.textContent = show(v); live?.(v); }); el.addEventListener('change', () => done?.(+el.value)); return h('span.slider', {}, el, out); }
 export const toggle = (on, set, label) => h('button.toggle', { type: 'button', role: 'switch', 'aria-checked': String(!!on), 'aria-label': label, onclick: e => { const v = e.currentTarget.getAttribute('aria-checked') !== 'true'; e.currentTarget.setAttribute('aria-checked', String(v)); set(v); } }, h('i'));
 export const segmented = (value, options, set, label) => { const el = h('div.seg', { role: 'radiogroup', 'aria-label': label }, options.map(([v, text, title]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(v === value), title, onclick: () => { for (const b of el.children) b.setAttribute('aria-checked', String(b === el.children[options.findIndex(o => o[0] === v)])); set(v); } }, text))); return el; };
+
+/**
+ * Lets a panel redraw while a box in it has the cursor, so the numbers next to it never go stale.
+ * Waits only while you are in the middle of typing or dragging. Returns a function that redraws, or says false.
+ */
+export function redrawer(el, draw) {
+  let typing = false; el.addEventListener('input', () => (typing = true), true); for (const t of ['change', 'focusin']) el.addEventListener(t, () => (typing = false), true);
+  return () => {
+    const a = document.activeElement, box = el.contains(a) && /INPUT|TEXTAREA/.test(a.tagName); if (box && (typing || /color|range/.test(a.type))) return false;
+    const label = box && a.getAttribute('aria-label'); draw(); if (label) { const n = [...el.querySelectorAll('input,textarea')].find(x => x.getAttribute('aria-label') === label); n?.focus({ preventScroll: true }); if (n?.tagName === 'INPUT' && n.type === 'text') n.select(); } return true;
+  };
+}
 
 /* ---------- colour, texture and picture picker ---------- */
 export const COLORS = ['#ffffff', '#e4e0d8', '#cfcbd6', '#a7adb2', '#6b7680', '#3a3f47', '#1b1d21', '#000000', '#c79a66', '#8c6a4a', '#5b3922', '#3a2c22', '#d8342f', '#ff7a3d', '#ffb52e', '#f2dd6e', '#7cc46a', '#2f7d4f', '#2ab5a5', '#35c4ff', '#2f62d8', '#39324f', '#8a5cff', '#ff4fa3'];

@@ -20,6 +20,34 @@ export const OPENINGS = {
   window: { name: 'Window', width: 0.9144, height: 1.2192, sill: 0.9144 }
 };
 export const isDoor = o => o.kind !== 'window';
+/** Can it be opened and closed? (An open doorway is always open, a window never is.) */
+export const opens = o => isDoor(o) && o.kind !== 'archway';
+/** Window looks, with the size each one starts at. A window saved without a style is a classic one. */
+export const WINDOWS = {
+  plain: { name: 'Plain window', width: 0.9144, height: 1.2192, sill: 0.9144 },
+  sill: { name: 'Window with a sill', width: 0.9144, height: 1.2192, sill: 0.9144 },
+  classic: { name: 'Classic window', width: 0.9144, height: 1.2192, sill: 0.9144 },
+  picture: { name: 'Picture window', width: 1.8288, height: 1.2192, sill: 0.762 },
+  slider: { name: 'Sliding window', width: 1.2192, height: 0.9144, sill: 1.0668 },
+  casement: { name: 'Casement window', width: 1.2192, height: 1.2192, sill: 0.9144 },
+  grid: { name: 'Grid window', width: 0.9144, height: 1.2192, sill: 0.9144 },
+  tall: { name: 'Floor-to-ceiling window', width: 1.2192, height: 2.1336, sill: 0.0762 },
+  basement: { name: 'Basement window', width: 0.8128, height: 0.4064, sill: 1.778 }
+};
+export const styleOf = o => (Object.hasOwn(WINDOWS, o.style ?? '') ? o.style : 'classic');
+export const SILL = 0.127; // how deep a proper window sill starts out
+export const GLASS = { clear: { name: 'Clear glass', color: '#d6e8ef', rough: 0.04, opacity: 0.14 }, frosted: { name: 'Frosted glass', color: '#e6f0f2', rough: 0.9, opacity: 0.78 }, tinted: { name: 'Tinted glass', color: '#1a2a31', rough: 0.05, opacity: 0.62 } };
+export const hasLeaf = o => o.kind === 'door' || o.kind === 'double' || o.kind === 'closet';
+export const glassOf = o => (hasLeaf(o) && Object.hasOwn(GLASS, o.glass ?? '') ? o.glass : null);
+/** What to call it: "Picture window", "Clear glass door"... */
+export const openingName = o => { if (o.kind === 'window') return WINDOWS[styleOf(o)].name; const n = OPENINGS[o.kind].name, g = glassOf(o); return g ? `${GLASS[g].name} ${n.toLowerCase()}` : n; };
+/** Everything in the Door and Window menus at the top. */
+export const DOOR_MENU = [{ opening: 'door' }, { opening: 'door', set: { glass: 'clear' } }, { opening: 'door', set: { glass: 'frosted' } }, { opening: 'double' }, { opening: 'double', set: { glass: 'clear' } }, { opening: 'sliding' }, { opening: 'closet' }, { opening: 'archway' }];
+export const WINDOW_MENU = Object.entries(WINDOWS).map(([style, { width, height, sill }]) => ({ opening: 'window', set: { style }, size: { width, height, sill } }));
+
+/** The trim around a door or window: how wide it is, and how far it stands out from the wall. */
+export const FRAME = { w: 0.06, d: 0.018 };
+export const frameOf = o => ({ w: o.frameW ?? FRAME.w, d: o.frameD ?? FRAME.d });
 
 /** Ready-made shapes. `w` and `d` are the outside size; `a` and `b` are the size of the cut. */
 export const SHAPES = {
