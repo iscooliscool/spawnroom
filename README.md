@@ -47,7 +47,12 @@ Needs 64-bit Windows 10 or 11. On a weak laptop, set the 3D quality to Low.
 | Key | Does |
 | --- | --- |
 | `1` `2` `3` | 2D, both, 3D |
-| `W` | Draw a room (type a length and press Enter to be exact) |
+| `W` `A` `S` `D` | Move around, in 3D and in the plan |
+| `Q` `E` | Down and up in 3D |
+| Hold right mouse | Look around. `W` then goes where you look |
+| Scroll | Go towards the cursor |
+| `F` | Zoom to the picked item |
+| `P` | Draw a room (type a length and press Enter to be exact) |
 | `O` `N` | Door, window |
 | `M` `B` | Measure, paint |
 | `R` | Turn 90° |

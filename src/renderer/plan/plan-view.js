@@ -20,8 +20,11 @@ export class PlanView {
     this.view = { x: 0, y: 0, k: 100 }; this.hits = []; this.visible = false; this.tape = null; this.draft = null; this.mouse = null;
     new ResizeObserver(() => this.resize()).observe(host); this.bind();
     store.on(w => { if (w === 'load') { this.fitted = false; this.tape = null; this.draft = null; } this.touch(); });
-    const loop = () => { requestAnimationFrame(loop); if (this.visible && this.dirty && this.w) { this.dirty = false; if (!this.fitted) this.fit(); this.paint(); } }; loop();
+    this.held = new Set(); let was = 0;
+    const loop = now => { requestAnimationFrame(loop); const dt = Math.min(0.05, (now - was) / 1000 || 0); was = now; if (this.visible && this.held.size) this.slide(dt); if (this.visible && this.dirty && this.w) { this.dirty = false; if (!this.fitted) this.fit(); this.paint(); } }; loop();
   }
+  /** WASD slides the plan, Q and E zoom. */
+  slide(dt) { const k = this.held, n = (a, b) => (k.has(a) ? 1 : 0) - (k.has(b) ? 1 : 0), v = (k.has('fast') ? 1500 : 650) * (this.app.settings.moveSpeed || 1) * dt; this.view.x += n('KeyA', 'KeyD') * v + n('ArrowLeft', 'ArrowRight') * v; this.view.y += n('KeyW', 'KeyS') * v + n('ArrowUp', 'ArrowDown') * v; const z = n('KeyE', 'KeyQ'); if (z) this.zoom(Math.exp(z * dt * 1.6)); this.touch(); if (this.mouse) { if (this.app.placing && this.ghost) this.hoverGhost(this.mouse); else if (this.drag && !this.drag.pan) this.drag.move(this.mouse); else if (this.draft?.next) this.draftMove(this.mouse); } }
   touch() { this.dirty = true; }
   show(on) { this.visible = on; if (on) { this.resize(); this.touch(); } }
   resize() { const r = Math.min(2, devicePixelRatio || 1), w = this.host.clientWidth, h = this.host.clientHeight; if (!w || !h) return; if (w !== this.w || h !== this.h) { if (this.w) { this.view.x += (w - this.w) / 2; this.view.y += (h - this.h) / 2; } this.w = w; this.h = h; this.canvas.width = w * r; this.canvas.height = h * r; this.r = r; this.touch(); } }
