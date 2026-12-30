@@ -1,0 +1,10 @@
+node_modules/
+dist/
+release/
+test/out/
+*.log
+.env
+.env.*
+claude-key.json
+api-key.txt
+*.key

@@ -1,0 +1,80 @@
+{
+  "name": "spawnroom",
+  "productName": "Spawnroom",
+  "version": "1.0.0",
+  "description": "Design your gaming room, or any room: exact 2D floor plan, live 3D, and Claude to build it for you.",
+  "main": "dist/main.cjs",
+  "author": "iscooliscool",
+  "license": "MIT",
+  "homepage": "https://github.com/iscooliscool/spawnroom",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/iscooliscool/spawnroom.git"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node build.mjs && electron .",
+    "test": "node test/unit.test.mjs",
+    "test:app": "node build.mjs && node test/app.test.mjs",
+    "dist": "node build.mjs && electron-builder --win --publish never"
+  },
+  "devDependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@fontsource/archivo": "^6.0.1",
+    "@fontsource/archivo-narrow": "^6.0.1",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "lucide-static": "^1.96.0",
+    "playwright-core": "^1.66.1",
+    "three": "^0.188.0"
+  },
+  "build": {
+    "appId": "io.github.iscooliscool.spawnroom",
+    "productName": "Spawnroom",
+    "copyright": "MIT License",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json",
+      "!node_modules/**/*"
+    ],
+    "asar": true,
+    "electronLanguages": [
+      "en-US"
+    ],
+    "compression": "maximum",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Spawnroom-Setup-${version}.${ext}",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Spawnroom",
+      "deleteAppDataOnUninstall": false
+    },
+    "fileAssociations": [
+      {
+        "ext": "spawnroom",
+        "name": "Spawnroom room",
+        "description": "Spawnroom room",
+        "icon": "build/icon.ico",
+        "role": "Editor"
+      }
+    ]
+  }
+}
