@@ -6,13 +6,14 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { store } from '../core/store.js';
 import { buildRoom } from './room-mesh.js';
 import { makeComposer } from './post.js';
-import { buildGroup, disposeGroup, material } from '../core/parts.js';
+import { buildGroup, disposeGroup, material, partMatrix, partsBounds } from '../core/parts.js';
 import { modelGeometry } from '../core/models.js';
-import { itemParts, defOf, lightOf, isLightSlot, snapMove, settle, riders, wallBehind, toWall, footprint, resize, editRoom, makeItem, nearestWall } from '../core/items.js';
+import { itemParts, itemSweeps, defOf, lightOf, isLightSlot, snapMove, settle, riders, wallBehind, toWall, footprint, resize, editRoom, makeItem, nearestWall } from '../core/items.js';
 import { edges, inside, bounds, centroid, innerPoint, clamp, rad, normDeg, toWorld, segDist } from '../core/geometry.js';
 import { slideWall, tryPoints, openingName, isDoor, opens } from '../core/room.js';
 import { fmt, fmtSmall } from '../core/units.js';
 import { Navigator } from './navigate.js';
+import { movesOf, mover, ease } from '../core/moves.js';
 
 const V3 = THREE.Vector3, UP = new V3(0, 1, 0);
 const LIMITS = { low: { lights: 6, shadows: 0, px: 1, sun: 0 }, medium: { lights: 12, shadows: 1, px: 1.5, sun: 2048 }, high: { lights: 20, shadows: 3, px: 2, sun: 4096 } };
@@ -34,7 +35,7 @@ export class SceneView {
     this.controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: null }; // right mouse looks around, see navigate.js
     this.controls.addEventListener('change', () => this.touch());
     this.labels = document.createElement('div'); this.labels.className = 'labels3d'; host.append(this.labels);
-    this.ray = new THREE.Raycaster(); this.items = new Map(); this.anim = []; this.lights = []; this.visible = false; this.quality = app.settings.quality; this.walking = false; this.keys = new Set(); this.eye = { x: 0, y: 0, yaw: 0, pitch: 0 }; this.nav = new Navigator(this); this.ajar = new Map();
+    this.ray = new THREE.Raycaster(); this.items = new Map(); this.anim = []; this.lights = []; this.visible = false; this.quality = app.settings.quality; this.walking = false; this.keys = new Set(); this.eye = { x: 0, y: 0, yaw: 0, pitch: 0 }; this.nav = new Navigator(this); this.ajar = new Map(); this.itemAjar = new Map();
     // something to stand on when you walk out of a door
     this.yard = new THREE.Mesh(new THREE.CircleGeometry(60, 48).rotateX(-Math.PI / 2), material({ color: '#6f8f5c', tex: 'grass' })); const uv = this.yard.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 120, uv.getY(i) * 120); this.yard.position.y = -0.14; this.yard.receiveShadow = true; this.yard.visible = false; this.scene.add(this.yard);
     this.sizer = new ResizeObserver(() => this.resize()); this.sizer.observe(host);
@@ -67,6 +68,7 @@ export class SceneView {
         const key = JSON.stringify([it.kind, it.w, it.d, it.h, it.mats, it.light, it.text, p.env.lights, it.kind.startsWith('custom:') ? p.objects[it.kind.slice(7)] : 0, this.assetRev]);
         let e = this.items.get(it.id);
         if (!e || e.key !== key) { if (e) { this.itemRoot.remove(e.group); this.drop(e); } e = { key, group: this.buildItem(it) }; this.items.set(it.id, e); this.itemRoot.add(e.group); }
+        for (const [n, m] of e.group.userData.movers) { const was = m.to; m.to = +(this.walking ? this.itemAjar.get(it.id + '|' + n) ?? !!it.open?.[n] : !!it.open?.[n]); if (was === undefined) { m.a = m.to; m.set(ease(m.a)); } }
         e.it = it; e.group.position.set(it.x, it.elev, it.y); e.group.rotation.y = -rad(it.rot); e.off = !!it.hidden; e.group.visible = !it.hidden;
         e.wall = defOf(p, it.kind).mount === 'wall' ? wallBehind(p.room, it, 0.08)?.wall ?? -1 : -1;
       }
@@ -77,9 +79,13 @@ export class SceneView {
     this.updateGizmo(); this.stale = null;
   }
   buildItem(it) {
-    const p = store.project, g = buildGroup(itemParts(p, it), { models: modelGeometry }), lt = lightOf(p, it), def = defOf(p, it.kind);
+    const p = store.project, lt = lightOf(p, it), def = defOf(p, it.kind), all = itemParts(p, it), moves = movesOf(def, all), names = new Set(moves.map(m => m.name)), still = all.filter(q => !names.has(q.move)), g = buildGroup(still, { models: modelGeometry });
+    g.userData.movers = new Map();
+    // wires are hard to hit with the mouse, so mesh panels and moving parts get an invisible box to click on
+    const hit = (q, m4) => { const b = new THREE.Mesh(new THREE.BoxGeometry(q.w, q.h, q.d), this.ghostMat ||= new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })); b.applyMatrix4(m4); b.userData.quiet = true; return b; }; for (const q of still) if (q.shape === 'wire') g.add(hit(q, partMatrix(q)));
+    for (const m of moves) { const mine = all.filter(q => q.move === m.name), sub = new THREE.Group(), b = partsBounds(mine), at = mover(m, mine, all); sub.matrixAutoUpdate = false; sub.add(...buildGroup(mine, { models: modelGeometry }).children, hit(b, new THREE.Matrix4().makeTranslation((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2, (b.y0 + b.y1) / 2))); sub.traverse(o => { o.userData.move = m.name; }); g.add(sub); g.userData.movers.set(m.name, { a: 0, to: undefined, set: t => { sub.matrix.copy(at(t)); sub.matrixWorldNeedsUpdate = true; } }); }
     g.userData.id = it.id; g.userData.anim = [];
-    g.traverse(o => { if (!o.isMesh) return; o.userData.item = it.id; if (lt?.lit && lt.mode !== 'steady' && isLightSlot(def, o.userData.slot) && o.userData.slot !== 'screen') { o.material = o.material.clone(); o.userData.own = true; g.userData.anim.push(o.material); o.material.userData.base = o.material.emissiveIntensity; } });
+    g.traverse(o => { if (!o.isMesh) return; o.userData.item = it.id; if (o.userData.quiet) return; if (lt?.lit && lt.mode !== 'steady' && isLightSlot(def, o.userData.slot) && o.userData.slot !== 'screen') { o.material = o.material.clone(); o.userData.own = true; g.userData.anim.push(o.material); o.material.userData.base = o.material.emissiveIntensity; } });
     return g;
   }
   drop(e) { disposeGroup(e.group); }
@@ -148,6 +154,8 @@ export class SceneView {
     this.composer?.dispose(); this.composer?.passes.forEach(p => p.dispose?.()); this.composer = makeComposer(this.renderer, this.scene, this.camera, this.quality, w, h); this.touch();
   }
 
+  /** Swings and slides whatever is on its way to open or shut. */
+  stepMovers(dt) { for (const e of this.items.values()) for (const m of e.group.userData.movers.values()) if (m.a !== m.to && m.to !== undefined) { m.a = this.app.reduced || !dt ? m.to : m.to ? Math.min(1, m.a + dt * 2.6) : Math.max(0, m.a - dt * 2.6); m.set(ease(m.a)); this.shadows(); this.touch(); } }
   loop(now) {
     requestAnimationFrame(this.loop);
     if (!this.visible || !this.w) return;
@@ -156,7 +164,7 @@ export class SceneView {
     else { if (this.nav.step(dt)) this.follow(); this.controls.update(); }
     const moving = this.anim.length && this.app.settings.animate !== false;
     if (moving && now - (this.lastAnim || 0) > 32) { this.lastAnim = now; this.animate(now / 1000); this.dirty = true; }
-    if (this.fly) this.stepFly(dt);
+    this.stepMovers(dt); if (this.fly) this.stepFly(dt);
     if (this.dirty) { this.dirty = false; this.render(); }
   }
   /** While you move, whatever you're holding with the mouse keeps up with the cursor. */
@@ -190,7 +198,7 @@ export class SceneView {
   stepFly(dt) { const f = this.fly; f.t = Math.min(1, f.t + dt / 0.45); const k = this.app.reduced ? 1 : 1 - (1 - f.t) ** 3; this.camera.position.lerpVectors(f.from, f.p.pos, k); this.controls.target.lerpVectors(f.ta, f.p.at, k); this.touch(); if (k >= 1) this.fly = null; }
 
   enterWalk() {
-    if (this.walking) return; this.nav.stop(); this.keys.clear(); this.ajar.clear(); for (const o of store.project.room.openings) if (opens(o)) this.ajar.set(o.id, { a: o.open ? 1 : 0, to: o.open ? 1 : 0 });
+    if (this.walking) return; this.nav.stop(); this.keys.clear(); this.itemAjar.clear(); this.ajar.clear(); for (const o of store.project.room.openings) if (opens(o)) this.ajar.set(o.id, { a: o.open ? 1 : 0, to: o.open ? 1 : 0 });
     const r = store.project.room, door = r.openings.find(o => o.kind !== 'window'), c = innerPoint(r.points); let s = c;
     if (door) { const e = edges(r.points)[door.wall], m = door.offset + door.width / 2; s = { x: e.a.x + e.dx * m + e.nx * 0.45, y: e.a.y + e.dy * m + e.ny * 0.45 }; }
     if (this.blocked(s.x, s.y)) s = this.freeSpot(s);
@@ -199,7 +207,7 @@ export class SceneView {
     this.walking = true; this.controls.enabled = false; this.camera.fov = 68; this.camera.updateProjectionMatrix(); this.fly = null; store.select([]); this.app.onWalk?.(true); this.canvas.focus(); this.lock(); this.touch();
   }
   lock() { if (this.app.settings.test) return; const p = this.canvas.requestPointerLock?.(); p?.catch?.(() => {}); }
-  leaveWalk() { if (!this.walking) return; this.walking = false; this.aim = null; for (const o of store.project.room.openings) this.room?.doors.get(o.id)?.(o.open ? 1 : 0); this.shadows(); // doors go back to how you left them in the design
+  leaveWalk() { if (!this.walking) return; this.walking = false; this.aim = null; this.itemAjar.clear(); if (!this.stale || this.stale === 'select') this.stale = 'change'; for (const o of store.project.room.openings) this.room?.doors.get(o.id)?.(o.open ? 1 : 0); this.shadows(); // doors go back to how you left them in the design
     this.keys.clear(); if (document.pointerLockElement === this.canvas) document.exitPointerLock(); this.controls.enabled = true; this.camera.fov = 42; this.camera.updateProjectionMatrix(); if (this.saved) { this.camera.position.copy(this.saved.pos); this.controls.target.copy(this.saved.at); this.controls.update(); } this.app.onWalk?.(false); this.touch(); }
   blocked(x, y, r = 0.2) {
     const p = store.project, q = { x, y }, T = p.room.thickness, E = edges(p.room.points);
@@ -211,10 +219,10 @@ export class SceneView {
   /** The door you're looking at, if it's within reach. */
   aimDoor() {
     this.camera.updateMatrixWorld(); this.ray.setFromCamera(new THREE.Vector2(0, 0), this.camera); const roots = [...[...this.items.values()].filter(e => e.group.visible).map(e => e.group), ...this.room.walls.map(w => w.group)];
-    const h = this.ray.intersectObjects(roots, true).find(q => q.object.userData.item || q.object.userData.pick), id = h && h.distance < 2.6 && h.object.userData.pick?.type === 'opening' ? h.object.userData.pick.id : null, aim = this.ajar.has(id) ? id : null, say = aim && (this.ajar.get(aim).to ? 'Close' : 'Open');
-    if (aim !== this.aim || say !== this.said) { this.aim = aim; this.said = say; this.app.onAim?.(say); }
+    const h = this.ray.intersectObjects(roots, true).find(q => q.object.userData.item || q.object.userData.pick), u = h && h.distance < 2.6 ? h.object.userData : {}, id = u.pick?.type === 'opening' && this.ajar.has(u.pick.id) ? u.pick.id : null, m = u.move && this.items.get(u.item)?.group.userData.movers.get(u.move);
+    const aim = id || (m ? u.item + '|' + u.move : null), say = aim && ((id ? this.ajar.get(id) : m).to ? 'Close ' : 'Open ') + (id ? 'door' : u.move); if (aim !== this.aim || say !== this.said) { this.aim = aim; this.said = say; this.app.onAim?.(say); }
   }
-  useDoor() { const d = this.ajar.get(this.aim); if (!d) return; d.to = d.to ? 0 : 1; this.aimDoor(); this.touch(); }
+  useDoor() { const k = this.aim; if (!k) return; const d = this.ajar.get(k); if (d) d.to = d.to ? 0 : 1; else { const [id, n] = k.split('|'), m = this.items.get(id)?.group.userData.movers.get(n); if (!m) return; m.to = m.to ? 0 : 1; this.itemAjar.set(k, !!m.to); } this.aimDoor(); this.touch(); }
   walk(dt) {
     for (const [id, d] of this.ajar) if (d.a !== d.to) { d.a = this.app.reduced ? d.to : d.to ? Math.min(1, d.a + dt * 2.6) : Math.max(0, d.a - dt * 2.6); this.room?.doors.get(id)?.(d.a * d.a * (3 - 2 * d.a)); this.shadows(); this.touch(); }
     this.wait = (this.wait || 0) + dt; if (this.wait > 0.08 && this.room) { this.wait = 0; this.aimDoor(); }
@@ -235,7 +243,7 @@ export class SceneView {
   pick(ev, { items = true, room = true, skip } = {}) {
     this.cast(ev);
     const roots = [...(items ? [...this.items.values()].filter(e => e.group.visible && !(skip && skip.has(e.it.id))).map(e => e.group) : []), ...(room && this.room ? this.room.walls.filter(w => w.group.visible).map(w => w.group).concat([this.room.floor, ...(this.within ? [this.room.ceiling] : [])]) : [])];
-    for (const h of this.ray.intersectObjects(roots, true)) { const u = h.object.userData; if (u.item) return { item: u.item, slot: u.slot, point: h.point }; if (u.pick) return { ...u.pick, part: true, point: h.point }; }
+    for (const h of this.ray.intersectObjects(roots, true)) { const u = h.object.userData; if (u.item) return { item: u.item, slot: u.slot, move: u.move, point: h.point }; if (u.pick) return { ...u.pick, part: true, point: h.point }; }
     return null;
   }
   plane(ev, y) { this.cast(ev); return this.ray.ray.intersectPlane(new THREE.Plane(UP, -y), new V3()); }
@@ -246,7 +254,7 @@ export class SceneView {
     c.addEventListener('pointerdown', ev => this.down(ev)); c.addEventListener('pointermove', ev => this.move(ev)); c.addEventListener('pointerup', ev => this.up(ev)); c.addEventListener('pointercancel', ev => this.up(ev, true));
     c.addEventListener('pointerleave', () => { if (this.ghost && !this.drag) this.setGhost(null); });
     c.addEventListener('contextmenu', ev => ev.preventDefault());
-    c.addEventListener('dblclick', ev => { if (this.walking || this.app.placing) return; const h = this.pick(ev); if (h?.item) this.focus(store.item(h.item)); });
+    c.addEventListener('dblclick', ev => { if (this.walking || this.app.placing) return; const h = this.pick(ev); if (h?.move) this.app.toggleMove(h.item, h.move); else if (h?.item) this.focus(store.item(h.item)); else if (h?.type === 'opening') this.app.toggleDoor(h.id); });
     document.addEventListener('mousemove', ev => { if (!this.walking || document.pointerLockElement !== c) return; this.look(ev.movementX, ev.movementY); });
     document.addEventListener('pointerlockchange', () => { if (!this.walking || document.pointerLockElement === c) return; if (document.hasFocus()) this.leaveWalk(); else this.app.onWalk?.(true, true); }); // Esc lets go of the mouse and leaves in one press
     c.addEventListener('wheel', ev => { ev.preventDefault(); if (!this.walking) this.nav.wheel(ev); }, { passive: false });
@@ -344,6 +352,8 @@ export class SceneView {
     const line = (pts, color = AMBER, loop = false) => { const g = new THREE.BufferGeometry().setFromPoints(pts.map(q => new V3(...q))), l = new (loop ? THREE.LineLoop : THREE.Line)(g, new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true, toneMapped: false })); l.renderOrder = 50; this.gizmo.add(l); return l; };
     const box = it => { const c = footprintBox(it); line(c.map(q => [q.x, it.elev + 0.003, q.y]), AMBER, true); line(c.map(q => [q.x, it.elev + it.h, q.y]), AMBER, true); c.forEach(q => line([[q.x, it.elev, q.y], [q.x, it.elev + it.h, q.y]])); };
     sel.forEach(box);
+    // the same swing lines as on the plan, at the height of the door
+    if (!this.walking) for (const it of sel) for (const s of itemSweeps(p, it)) if (s.swing) line([s.pivot, s.arc[s.arc.length - 1], ...s.arc.slice().reverse()].map(q => { const w = toWorld(it, q.x, q.y); return [w.x, it.elev + s.z0 + 0.012, w.y]; })).material.opacity = 0.7;
     if (sel.length === 1 && !this.walking && this.app.tool !== 'paint') {
       const it = sel[0], def = defOf(p, it.kind), wall = def.mount === 'wall';
       this.tags.push({ at: [it.x, it.elev + it.h, it.y], up: 26, text: `${fmtSmall(it.w, u)} × ${fmtSmall(it.d, u)} × ${fmtSmall(it.h, u)}` });
@@ -405,10 +415,14 @@ export class SceneView {
 
   /* ---------- pictures ---------- */
   /** Draws a still without touching what's on screen. Used for exports and for Claude's eyes. */
-  shoot({ width = 1280, height = 800, view, from, to, up = 1.6, lookUp = 1.0, fov, quality = this.quality === 'low' ? 'low' : 'medium', type = 'image/jpeg' } = {}) {
-    this.stale ||= 'change'; this.sync();
+  shoot({ item, side = 'front', alone, width = 1280, height = 800, view, from, to, up = 1.6, lookUp = 1.0, fov, quality = this.quality === 'low' ? 'low' : 'medium', type = 'image/jpeg' } = {}) {
+    this.stale ||= 'change'; this.sync(); this.stepMovers(0);
     const cam = new THREE.PerspectiveCamera(fov || (from ? 72 : 42), width / height, 0.05, 200), old = { r: this.renderer.getPixelRatio(), g: this.gizmo.visible };
-    if (from) { cam.position.set(from.x, up, from.y); cam.lookAt(to.x, lookUp, to.y); }
+    const hid = [];
+    if (item) { // a close look at one thing, from the side you ask for
+      const c = new V3(item.x, item.elev + item.h / 2, item.y), R = Math.hypot(item.w, item.d, item.h) / 2, [lx, ly, up2] = { front: [0.35, 1, 0.3], back: [-0.35, -1, 0.3], left: [-1, 0.35, 0.3], right: [1, 0.35, 0.3], top: [0.05, 0.25, 1.6], straight: [0, 1, 0.02] }[side] || [0.35, 1, 0.3], q = toWorld({ ...item, x: 0, y: 0 }, lx, ly), dir = new V3(q.x, up2, q.y).normalize(); cam.fov = 36; cam.position.copy(c).addScaledVector(dir, (R / Math.sin(rad(18))) * 1.02); cam.lookAt(c);
+      if (alone) for (const e of this.items.values()) if (e.it.id !== item.id && e.group.visible) { e.off = true; e.group.visible = false; hid.push(e); }
+    } else if (from) { cam.position.set(from.x, up, from.y); cam.lookAt(to.x, lookUp, to.y); }
     else if (view && view !== 'current') { const a = this.camera.aspect; this.camera.aspect = cam.aspect; const q = this.pose(view); this.camera.aspect = a; cam.position.copy(q.pos); cam.lookAt(q.at); }
     else { cam.position.copy(this.camera.position); cam.quaternion.copy(this.camera.quaternion); cam.fov = this.camera.fov; }
     cam.updateProjectionMatrix(); cam.updateMatrixWorld(); this.gizmo.visible = false; const gh = this.ghostMesh, gl = this.guideLines; if (gh) gh.visible = false; if (gl) gl.visible = false;
@@ -416,7 +430,7 @@ export class SceneView {
     this.renderer.setPixelRatio(1); this.renderer.setSize(width, height, false); const c = makeComposer(this.renderer, this.scene, cam, quality, width, height); this.cutaway(cam, !!c); this.renderer.shadowMap.needsUpdate = true;
     if (c) c.render(); else this.renderer.render(this.scene, cam);
     const out = document.createElement('canvas'); out.width = width; out.height = height; out.getContext('2d').drawImage(this.canvas, 0, 0); c?.dispose(); c?.passes.forEach(p => p.dispose?.());
-    this.gizmo.visible = old.g; if (gh) gh.visible = true; if (gl) gl.visible = true; this.renderer.setPixelRatio(old.r); if (this.w) this.renderer.setSize(this.w, this.hh); this.touch();
+    for (const e of hid) { e.off = false; e.group.visible = true; } this.gizmo.visible = old.g; if (gh) gh.visible = true; if (gl) gl.visible = true; this.renderer.setPixelRatio(old.r); if (this.w) this.renderer.setSize(this.w, this.hh); this.touch();
     return type === 'canvas' ? out : out.toDataURL(type, 0.88);
   }
 }

@@ -7,7 +7,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { TEXTURES, getTexture } from './textures.js';
 import { hull, rad } from './geometry.js';
 
-export const SHAPE_NAMES = { box: 'Box', cylinder: 'Cylinder', sphere: 'Sphere', cone: 'Cone', torus: 'Ring', tube: 'Tube', wedge: 'Wedge', capsule: 'Capsule', extrude: 'Drawn shape', panel: 'Picture panel', text: 'Text', model: '3D model' };
+export const SHAPE_NAMES = { box: 'Box', cylinder: 'Cylinder', sphere: 'Sphere', cone: 'Cone', torus: 'Ring', tube: 'Tube', wedge: 'Wedge', capsule: 'Capsule', extrude: 'Drawn shape', panel: 'Picture panel', text: 'Text', wire: 'Wire mesh', path: 'Curve', model: '3D model' };
+export const CURVES = { arch: [[0, 0, 0], [0.15, 0, 0.6], [0.5, 0, 1], [0.85, 0, 0.6], [1, 0, 0]], ramp: [[0, 0, 0], [0.25, 0, 0.12], [0.75, 0, 0.88], [1, 0, 1]], quarter: [[0, 0, 0], [0.38, 0, 0.08], [0.71, 0, 0.29], [0.92, 0, 0.62], [1, 0, 1]], wave: [[0, 0, 0], [0.33, 1, 0], [0.66, 0, 0], [1, 1, 0]] };
 
 const V = new THREE.Vector3();
 export function partMatrix(p) {
@@ -30,12 +31,40 @@ function shapeGeometry(p, models) {
     case 'wedge': return fit(extrude([[0, 0], [1, 0], [0, 1]], 1).rotateX(Math.PI / 2).rotateY(Math.PI / 2));
     case 'extrude': return fit(extrude(p.points?.length >= 3 ? p.points : [[0, 0], [1, 0], [1, 1], [0, 1]], 1));
     case 'panel': case 'text': return new THREE.BoxGeometry(w, h, d);
+    case 'wire': return wire(p);
+    case 'path': return path(p);
     case 'model': { const m = models?.(p.asset); return m ? fit(m.clone()) : new THREE.BoxGeometry(w, h, d); }
     default: {
       const r = Math.min(p.r || 0, w / 2.01, h / 2.01, d / 2.01);
       return r > 0.0005 ? new RoundedBoxGeometry(w, h, d, r > 0.03 ? 4 : 2, r) : new THREE.BoxGeometry(w, h, d);
     }
   }
+}
+/** A flat panel of wires. It lies in whichever plane it's biggest in. gap is between uprights, rows between cross wires. */
+function wire({ w, d, h, gap = 0.025, rows = 0.15, thick }) {
+  const flat = h <= w && h <= d, side = !flat && w < d, A = side ? d : w, B = flat ? d : h, C = flat ? h : side ? w : d, t = Math.min(thick || Math.min(C, 0.004), C, A / 4, B / 4), list = [];
+  const put = (a, b, la, lb) => { const g = new THREE.BoxGeometry(...(flat ? [la, t, lb] : side ? [t, lb, la] : [la, lb, t])); g.translate(...(flat ? [a, 0, b] : side ? [0, b, a] : [a, b, 0])); list.push(g); };
+  const run = (L, step) => { const n = Math.min(160, Math.max(1, Math.round((L - t) / Math.max(0.003, step)))); return Array.from({ length: n + 1 }, (_, i) => -L / 2 + t / 2 + ((L - t) * i) / n); };
+  for (const a of run(A, gap)) put(a, 0, t, B); for (const b of run(B, rows)) put(0, b, A, t);
+  const g = mergeGeometries(list, false); list.forEach(x => x.dispose()); return g;
+}
+/** Points of a curve inside its w × d × h box, centred. */
+export function curvePoints(p, n = 28) {
+  const src = p.points?.length > 1 ? p.points : CURVES[p.curve] || CURVES.arch, ax = [0, 1, 2].map(i => { const v = src.map(q => q[i] || 0), lo = Math.min(...v), s = Math.max(...v) - lo; return { lo, s }; });
+  const thick = Math.min(p.thick || 0.012, p.h / 1.01), wide = p.round ? thick : Math.min(p.wide || (ax[1].s ? (ax[0].s ? Math.min(p.w, p.d) * 0.25 : p.w) : p.d), ax[1].s && ax[0].s ? Math.min(p.w, p.d) : ax[1].s ? p.w : p.d), room = [p.w - (ax[0].s && ax[1].s ? wide : ax[0].s ? thick : 0), p.d - (ax[0].s && ax[1].s ? wide : ax[1].s ? thick : 0), p.h - thick];
+  const pts = src.map(q => { const v = ax.map((a, i) => (a.s ? (((q[i] || 0) - a.lo) / a.s - 0.5) * Math.max(0.0005, room[i]) : 0)); return new THREE.Vector3(v[0], v[2], v[1]); }), c = new THREE.CatmullRomCurve3(pts, false, 'centripetal'); return { curve: c, pts: c.getSpacedPoints(n), thick, wide };
+}
+/** A bent strip (ramps, straps) or a bent rod (cables, handles, when round is on). */
+function path(p) {
+  const { curve, pts, thick, wide } = curvePoints(p); if (p.round) return new THREE.TubeGeometry(curve, 40, thick / 2, 10, false);
+  const pos = [], idx = [], up = new THREE.Vector3(0, 1, 0); let last = new THREE.Vector3(0, 0, 1);
+  pts.forEach((q, i) => { const t = (pts[i + 1] || q).clone().sub(pts[i - 1] || q).normalize(), s = up.clone().cross(t); if (s.lengthSq() < 1e-4) s.copy(last); s.normalize(); if (i && s.dot(last) < 0) s.negate(); last = s; const n = t.clone().cross(s).normalize(); for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const v = q.clone().addScaledVector(s, (a * wide) / 2).addScaledVector(n, (b * thick) / 2); pos.push(v.x, v.y, v.z); } });
+  for (let i = 0; i < pts.length - 1; i++) for (let k = 0; k < 4; k++) { const a = i * 4 + k, b = i * 4 + ((k + 1) % 4); idx.push(a, a + 4, b, b, a + 4, b + 4); } const e = (pts.length - 1) * 4; idx.push(0, 1, 2, 0, 2, 3, e, e + 2, e + 1, e, e + 3, e + 2);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); const f = g.toNonIndexed(); f.computeVertexNormals();
+  // make sure the faces point outwards whichever way the strip was drawn
+  let vol = 0; const P = f.attributes.position, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(); for (let i = 0; i < P.count; i += 3) vol += a.fromBufferAttribute(P, i).dot(b.fromBufferAttribute(P, i + 1).cross(c.fromBufferAttribute(P, i + 2)));
+  if (vol < 0) { const A = P.array; for (let i = 0; i < A.length; i += 9) for (let k = 0; k < 3; k++) { const x = A[i + 3 + k]; A[i + 3 + k] = A[i + 6 + k]; A[i + 6 + k] = x; } f.computeVertexNormals(); }
+  return f;
 }
 /** Outline [x, y] seen from above, pulled up by h. */
 function extrude(points, h) {
@@ -156,6 +185,9 @@ export function partOutline(p) {
     const xs = p.points.map(q => q[0]), ys = p.points.map(q => q[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), W = Math.max(...xs) - x0 || 1, D = Math.max(...ys) - y0 || 1;
     for (const [x, y] of p.points) put(((x - x0) / W - 0.5) * p.w, ((y - y0) / D - 0.5) * p.d, 0);
     if (flat) return pts;
+  } else if (p.shape === 'path') {
+    const { pts: c, wide } = curvePoints(p, 14), L = [], R = []; c.forEach((q, i) => { const a = c[i - 1] || q, b = c[i + 1] || q, k = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = (-(b.z - a.z) / k) * wide / 2, nz = ((b.x - a.x) / k) * wide / 2; L.push([q.x + nx, q.z + nz]); R.push([q.x - nx, q.z - nz]); });
+    for (const [x, z] of [...L, ...R.reverse()]) put(x, z, 0); if (flat) return pts;
   } else if (round) { for (let i = 0; i < 28; i++) { const a = (i / 28) * Math.PI * 2; put(Math.cos(a) * w, Math.sin(a) * d, 0); if (!flat) { put(Math.cos(a) * w, Math.sin(a) * d, h); put(Math.cos(a) * w, Math.sin(a) * d, -h); } } if (flat) return pts; }
   else for (const x of [-w, w]) for (const y of [-d, d]) for (const z of [-h, h]) put(x, y, z);
   return hull(pts);

@@ -71,5 +71,8 @@ import folder from 'lucide-static/icons/folder.svg';
 import room from 'lucide-static/icons/panels-top-left.svg';
 import flip from 'lucide-static/icons/flip-horizontal-2.svg';
 import drop from 'lucide-static/icons/arrow-down-to-line.svg';
+import history from 'lucide-static/icons/history.svg';
+import wire from 'lucide-static/icons/grid-3x3.svg';
+import path from 'lucide-static/icons/spline.svg';
 
-export const ICONS = { undo, redo, select, draw, door, window, measure, paint, walk, fit, plus, minus, search, close, check, warn, bad, tip, copy, trash, lock, unlock, hide, show, home, file, save, image, sun, moon, light, settings, key, send, stop, attach, cart, link, turn, front, more, camera, box, cylinder, sphere, cone, torus, tube, wedge, capsule, extrude, panel, text, model, help, grid, colors, space, edit, down, right, print, csv, move, scale, magnet, spark, new: new_, folder, room, flip, drop };
+export const ICONS = { history, wire, path, undo, redo, select, draw, door, window, measure, paint, walk, fit, plus, minus, search, close, check, warn, bad, tip, copy, trash, lock, unlock, hide, show, home, file, save, image, sun, moon, light, settings, key, send, stop, attach, cart, link, turn, front, more, camera, box, cylinder, sphere, cone, torus, tube, wedge, capsule, extrude, panel, text, model, help, grid, colors, space, edit, down, right, print, csv, move, scale, magnet, spark, new: new_, folder, room, flip, drop };

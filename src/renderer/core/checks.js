@@ -1,6 +1,6 @@
 // Fit checks: does it all fit, open and leave room to walk?
 import { edges, overlapDepth, outsideBy, bounds, inside, segDist, toWorld, dist } from './geometry.js';
-import { defOf, footprint, wallBehind } from './items.js';
+import { defOf, footprint, wallBehind, itemSweeps } from './items.js';
 import { swingArea, isDoor, openingName, letter } from './room.js';
 import { fmt } from './units.js';
 
@@ -50,6 +50,10 @@ export function runChecks(project) {
     if (def.need && it.elev < 0.3) {
       const [need, why] = def.need, free = freeAhead(solid, room, it, need, q => q.def.tuck || (/leg room/.test(why) && q.def.top && q.it.h < 0.6)); // a coffee table in front of a sofa is fine
       if (free < need - 0.02) add('warn', `${it.name} has ${f(Math.max(0, free))} free in front. It needs about ${f(need)}: ${why}.`, [it.id]);
+    }
+    if (!def.need && def.mount !== 'ceiling') { // doors on items need room to swing, like room doors do
+      const hits = new Map(); for (const s of itemSweeps(project, it)) if (s.swing) { const area = s.area.map(q => toWorld(it, q.x, q.y)), z0 = it.elev + s.z0, z1 = it.elev + s.z1; const wall = outsideBy(area, room.points) > 0.03, what = solid.filter(q => q.it.id !== it.id && q.z0 < z1 - 0.02 && q.z1 > z0 + 0.02 && q.fp.some(p => overlapDepth(p, area) > 0.03)); for (const [n, id] of [...(wall ? [['a wall', null]] : []), ...what.map(q => [q.it.name, q.it.id])]) { const k = hits.get(n) || { ids: [it.id, id].filter(Boolean), names: [] }; k.names.push(s.name); hits.set(n, k); } }
+      for (const [n, k] of hits) add('warn', `${it.name}: the ${k.names.length > 2 ? k.names.length + ' doors' : k.names.join(' and ')} can't open all the way because of ${n}.`, k.ids);
     }
     if (def.around) {
       const sides = [[0, 1, it.d], [0, -1, it.d], [1, 0, it.w], [-1, 0, it.w]].map(([x, y]) => freeSide(solid, room, it, x, y, def.around));

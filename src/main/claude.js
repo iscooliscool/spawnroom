@@ -33,7 +33,7 @@ export async function runTurn(key, { system, tools, messages, effort = 'medium',
   const client = make(key);
   const params = {
     model: MODEL, max_tokens: 64000, system, messages,
-    tools: [...tools.map(t => ({ ...t, eager_input_streaming: true })), ...(web ? [{ type: 'web_search_20260318', name: 'web_search', max_uses: 6 }] : [])],
+    tools: [...tools.map(t => ({ ...t, eager_input_streaming: true })), ...(web ? [{ type: 'web_search_20260318', name: 'web_search', max_uses: 8 }, { type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 5, max_content_tokens: 25000 }] : [])],
     thinking: { type: 'adaptive', display: 'updates' }, output_config: { effort }, cache_control: { type: 'ephemeral' },
     betas: ['server-side-fallback-2026-07-01', 'thinking-display-updates-2026-08-18'], fallbacks: 'default',
     ...(container ? { container } : {})
@@ -44,7 +44,7 @@ export async function runTurn(key, { system, tools, messages, effort = 'medium',
       let got = false;
       for await (const ev of stream) {
         got = true;
-        if (ev.type === 'content_block_start') { const b = ev.content_block; if (b.type === 'tool_use' || b.type === 'server_tool_use') emit({ type: 'tool', name: b.name, toolId: b.id }); else if (b.type === 'text' || b.type === 'thinking') emit({ type: 'block', block: b.type }); }
+        if (ev.type === 'content_block_start') { const b = ev.content_block; if (b.type === 'tool_use' || b.type === 'server_tool_use') emit({ type: 'tool', name: b.name, toolId: b.id, server: b.type === 'server_tool_use' }); else if (b.type === 'text' || b.type === 'thinking') emit({ type: 'block', block: b.type }); }
         else if (ev.type === 'content_block_delta') { if (ev.delta.type === 'text_delta') emit({ type: 'text', text: ev.delta.text }); else if (ev.delta.type === 'thinking_delta' && ev.delta.thinking) emit({ type: 'note', text: ev.delta.thinking }); }
       }
       const m = await stream.finalMessage();

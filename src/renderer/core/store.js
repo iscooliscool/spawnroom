@@ -20,6 +20,7 @@ export function readProject(raw) {
   // room files get shared, so nothing in them is trusted to be complete
   const good = q => q && typeof q === 'object' && [q.w, q.d, q.h].every(v => Number.isFinite(v) && v > 0 && v < 100) && [q.x ?? 0, q.y ?? 0, q.z ?? 0].every(Number.isFinite);
   out.objects = Object.fromEntries(Object.entries(out.objects).filter(([, o]) => o && Array.isArray(o.parts) && o.parts.length && o.parts.length < 2000 && o.parts.every(good) && good(o)));
+  for (const o of Object.values(out.objects)) o.moves = Array.isArray(o.moves) ? o.moves.filter(m => m && typeof m.name === 'string') : undefined;
   out.assets = Object.fromEntries(Object.entries(out.assets).filter(([, a]) => a && typeof a.data === 'string' && /^data:/.test(a.data)));
   out.name = String(out.name || 'My room').slice(0, 80); out.units = UNITS.includes(out.units) ? out.units : 'imperial';
   out.room.openings = out.room.openings.filter(o => KINDS.has(o.kind) && [o.offset, o.width, o.height, o.sill].every(Number.isFinite));

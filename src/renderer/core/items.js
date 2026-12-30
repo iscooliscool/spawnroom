@@ -1,6 +1,7 @@
 import { CATALOG } from './catalog.js';
 import { corners, edges, inside, toWorld, toLocal, segDist, normDeg, clamp, rayToWalls, bounds, polyDistance } from './geometry.js';
 import { partOutline, SHAPE_NAMES, fitParts } from './parts.js';
+import { movesOf, sweepOf } from './moves.js';
 
 export const uid = (p = 'i') => p + Math.random().toString(36).slice(2, 8);
 
@@ -12,7 +13,7 @@ export function customDef(o) {
   if (customCache.has(o)) return customCache.get(o);
   const slots = {}, parts = o.parts.map((p, i) => { const slot = p.slot || 'part' + i; slots[slot] ||= { name: p.name || p.slot || `${SHAPE_NAMES[p.shape] || 'Part'} ${i + 1}`, ...p.mat }; return { ...p, slot, mat: undefined }; });
   const lit = o.parts.find(p => p.mat?.glow > 0);
-  const def = { id: 'custom:' + o.id, name: o.name, cat: 'My objects', w: o.w, d: o.d, h: o.h, mount: o.mount || 'floor', elev: o.elev, top: o.top ? 'h' : undefined, flat: o.h < 0.02, price: o.price || 0, tags: 'custom', custom: true, slots, build: (w, d, h) => fitParts(parts, w, d, h) };
+  const def = { id: 'custom:' + o.id, name: o.name, cat: 'My objects', moves: o.moves, w: o.w, d: o.d, h: o.h, mount: o.mount || 'floor', elev: o.elev, top: o.top ? 'h' : undefined, flat: o.h < 0.02, price: o.price || 0, tags: 'custom', custom: true, slots, build: (w, d, h) => fitParts(parts, w, d, h) };
   if (lit) def.light = { color: lit.mat.color || '#ffffff', power: 0.6 * Math.min(2, lit.mat.glow), on: true, mode: 'steady', slots: o.parts.map((p, i) => (p.mat?.glow > 0 ? p.slot || 'part' + i : null)).filter(Boolean) };
   customCache.set(o, def);
   return def;
@@ -54,6 +55,16 @@ export function itemParts(project, it) {
   // at silly sizes some parts would come out negative, so they stop at a hair's width
   const min = 0.0005; return def.build(it.w, it.d, it.h, it).map(p => ({ ...p, w: Math.max(min, p.w), d: Math.max(min, p.d), h: Math.max(min, p.h), ...(p.slot && mats[p.slot] ? { mat: mats[p.slot] } : {}) }));
 }
+
+/** Doors, lids and drawers this item has. it.open says which ones stand open. */
+export const itemMoves = (project, it) => { const def = defOf(project, it.kind); return movesOf(def, def.build(it.w, it.d, it.h, it)); };
+const sweeps = new Map();
+/** Where this item's doors and drawers go when they open (see sweepOf), in the item's own space. */
+export function itemSweeps(project, it) {
+  const def = defOf(project, it.kind), o = def.custom && project.objects[it.kind.slice(7)], key = [it.kind, it.w, it.d, it.h, o ? o.rev || 0 : ''].join('|'), hit = sweeps.get(key); if (hit && hit.o === o) return hit.list;
+  if (sweeps.size > 400) sweeps.clear(); const all = def.build(it.w, it.d, it.h, it), list = movesOf(def, all).map(m => sweepOf(m, all)).filter(Boolean); sweeps.set(key, { o, list }); return list;
+}
+export function setOpen(project, it, on, name) { const m = itemMoves(project, it).filter(x => !name || x.name === name); if (!m.length) return false; const o = { ...it.open }; for (const x of m) if (on) o[x.name] = true; else delete o[x.name]; if (Object.keys(o).length) it.open = o; else delete it.open; return true; }
 
 const outlines = new Map();
 /** Lines for the 2D plan: the item's real shape from above, lowest part first. */

@@ -19,7 +19,7 @@
 
 ![Editing a desk right in the 3D view](docs/edit-3d.png)
 
-**Build your own objects.** Snap shapes together, draw an outline and pull it up, or import a GLB, OBJ or STL model. You can also take any built-in item apart.
+**Build your own objects.** Snap shapes together, draw an outline and pull it up, use wire mesh and curves, or import a GLB, OBJ or STL model. Give things doors, lids and drawers that open; their swing shows on the plan like any other door. You can also take any built-in item apart.
 
 ![The object maker](docs/maker.png)
 
@@ -29,10 +29,11 @@
 
 ## Claude (optional)
 
-Spawnroom works completely without AI. If you want help, add your own [Claude API key](https://platform.claude.com/settings/keys) and Claude Sonnet 5.6 can see your room, measure it, answer questions, change anything in it, build custom objects, look up real products, and rebuild a room from photos. Every change it makes can be undone with one click.
+Spawnroom works completely without AI. If you want help, add your own [Claude API key](https://platform.claude.com/settings/keys) and Claude Sonnet 5.6 can see your room, measure it, answer questions, change anything in it, build custom objects with doors and drawers that really open, find where things fit, open product links, and rebuild a room from photos. Every change it makes can be undone with one click.
 
 - You use your own key, and Anthropic bills your API account for what you use. The chat shows a running estimate.
 - The key is saved in one file on your computer (`%APPDATA%\Spawnroom\claude-key.json`), locked to your Windows account. It never goes into room files, and it is only sent to Anthropic.
+- Chats are saved with each room on your computer, so Claude remembers them next time. They are never in the room files you share.
 - When you send Claude a message, your message, photos, the room's details and pictures of the room go to Anthropic. Without a key, the app sends nothing anywhere.
 
 ## Install

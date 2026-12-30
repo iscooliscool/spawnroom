@@ -3,7 +3,7 @@ import { store } from '../core/store.js';
 import { edges, bounds, area, innerPoint, inside, dist, segDist, clamp, rad, normDeg, toWorld, corners, lerp, polygonProblem } from '../core/geometry.js';
 import { outerPoints } from '../scene/room-mesh.js';
 import { OPENINGS, letter, slideWall, tryPoints, setWallLength, swingArea, setShape, isDoor, addCorner, frameOf, styleOf, SILL } from '../core/room.js';
-import { planOutline, defOf, slotMats, snapMove, settle, riders, resize, footprint, wallGaps, editRoom, makeItem, nearestWall, toWall, wallBehind, lightOf } from '../core/items.js';
+import { planOutline, defOf, slotMats, snapMove, settle, riders, resize, footprint, wallGaps, editRoom, makeItem, nearestWall, toWall, wallBehind, lightOf, itemSweeps } from '../core/items.js';
 import { fmt, fmtSmall, fmtArea, parseLen, bareUnit, FT } from '../core/units.js';
 import { getTexture } from '../core/textures.js';
 import { walkMap } from '../core/checks.js';
@@ -52,6 +52,7 @@ export class PlanView {
 
     const items = p.items.filter(i => !i.hidden).map(it => ({ it, def: defOf(p, it.kind) })).sort((a, b) => (a.def.flat ? 0 : 1) - (b.def.flat ? 0 : 1) || a.it.elev + a.it.h - (b.it.elev + b.it.h));
     for (const { it, def } of items) this.drawItem(g, v, I, p, it, def, colors, o);
+    for (const { it, def } of items) if (def.mount !== 'ceiling') this.drawSwings(g, v, I, p, it, o);
     this.drawWalls(g, v, I, room, path, S, o);
     for (const { it, def } of items) this.nameItem(g, v, I, it, def, o, S);
     this.drawDims(g, v, I, room, p.units, S, o);
@@ -77,6 +78,17 @@ export class PlanView {
     const lt = o.live && lightOf(p, it);
     if (lt?.lit && !lt.screen && v.k > 26) { const R = 0.55 + lt.power * 0.3, q = g.createRadialGradient(0, 0, 0, 0, 0, R); q.addColorStop(0, lt.color + '4d'); q.addColorStop(1, lt.color + '00'); g.fillStyle = q; g.beginPath(); g.ellipse(0, 0, Math.max(R, it.w / 2 + 0.25), R, 0, 0, 7); g.fill(); }
     if (def.need && !o.ids && v.k > 30) { g.strokeStyle = I.soft; g.lineWidth = 1.4 / v.k; const y = it.d / 2 - 0.045, z = Math.min(0.06, it.w * 0.1); g.beginPath(); g.moveTo(-z, y - z * 0.5); g.lineTo(0, y + z * 0.3); g.lineTo(z, y - z * 0.5); g.stroke(); }
+    g.restore();
+  }
+  /** Swing lines for doors on items, drawn the same way as room doors. Drawers show while the item is picked or open. */
+  drawSwings(g, v, I, p, it, o) {
+    const sel = o.live && store.sel.has(it.id), done = new Set(); g.save(); g.lineWidth = sel ? 2 : 1.3; g.strokeStyle = sel ? I.sel : I.line;
+    for (const s of itemSweeps(p, it)) {
+      const key = s.area.map(q => q.x.toFixed(2) + ',' + q.y.toFixed(2)).join(' '); if (done.has(key)) continue; done.add(key); // doors above each other sweep the same floor
+      const line = pts => { g.beginPath(); pts.forEach((q, i) => { const c = this.scr(toWorld(it, q.x, q.y), v); i ? g.lineTo(c.x, c.y) : g.moveTo(c.x, c.y); }); g.stroke(); };
+      if (s.swing) { if (s.r * v.k < 7) continue; g.setLineDash([]); g.globalAlpha = 1; line([s.pivot, s.arc[s.arc.length - 1]]); g.setLineDash([4, 4]); g.globalAlpha = 0.75; line(s.arc); }
+      else if (sel || it.open?.[s.name]) { g.setLineDash([4, 4]); g.globalAlpha = 0.75; line([...s.area, s.area[0]]); }
+    }
     g.restore();
   }
   nameItem(g, v, I, it, def, o, S) {

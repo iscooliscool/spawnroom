@@ -88,7 +88,13 @@ handle('rooms:list', async () => {
 });
 handle('rooms:read', id => fsp.readFile(roomFile(id), 'utf8'));
 handle('rooms:write', (id, json, meta) => inLine(id, async () => { await writeSafe(roomFile(id), json); if (meta) await writeSafe(roomFile(id, '.meta.json'), JSON.stringify(meta)); }));
-handle('rooms:trash', async id => { await shell.trashItem(roomFile(id)); await fsp.rm(roomFile(id, '.meta.json'), { force: true }); });
+handle('rooms:trash', async id => { await shell.trashItem(roomFile(id)); await fsp.rm(roomFile(id, '.meta.json'), { force: true }); if (fs.existsSync(chatDir(id))) await shell.trashItem(chatDir(id)); });
+// Claude chats live next to the room, never inside it, so sharing a room file doesn't share the chat
+const chatDir = room => { roomFile(room); return data('rooms', room + '.chats'); }, chatFile = (room, id) => { if (!/^[a-z0-9]{4,40}$/.test(String(id))) throw new Error('Bad chat id'); return path.join(chatDir(room), id + '.json'); }, chatIndex = room => path.join(chatDir(room), 'index.json');
+handle('chats:list', room => readJSON(chatIndex(room), []));
+handle('chats:read', (room, id) => readJSON(chatFile(room, id), null));
+handle('chats:write', (room, id, json, title) => inLine('chat' + room, async () => { await writeSafe(chatFile(room, id), json); const list = (await readJSON(chatIndex(room), [])).filter(c => c.id !== id); list.unshift({ id, title: String(title).slice(0, 80), updated: Date.now() }); for (const old of list.slice(30)) await fsp.rm(chatFile(room, old.id), { force: true }); await writeSafe(chatIndex(room), JSON.stringify(list.slice(0, 30))); }));
+handle('chats:remove', (room, id) => inLine('chat' + room, async () => { await fsp.rm(chatFile(room, id), { force: true }); await writeSafe(chatIndex(room), JSON.stringify((await readJSON(chatIndex(room), [])).filter(c => c.id !== id))); }));
 handle('objects:read', () => readJSON(data('objects.json'), {}));
 handle('objects:write', json => inLine('objects', () => writeSafe(data('objects.json'), json)));
 
