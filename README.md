@@ -58,7 +58,7 @@ Needs 64-bit Windows 10 or 11. On a weak laptop, set the 3D quality to Low.
 | `M` `B` | Measure, paint |
 | `R` | Turn 90° |
 | `G` | Walk inside (`E` opens doors) |
-| `Alt` while dragging | Skip snapping |
+| Hold `Ctrl` | Move, resize or turn without snapping. Things on a wall stay on it |
 | `Ctrl+D` `Ctrl+Z` | Duplicate, undo |
 
 The full list is in Settings.

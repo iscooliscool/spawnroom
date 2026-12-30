@@ -28,7 +28,7 @@ export class Maker {
     this.dlg = h('dialog.maker', { 'aria-label': 'Object maker' }, h('header', {}, h('h2', {}, title || 'Object maker'), h('input.title', { type: 'text', value: src.name, 'aria-label': 'Object name', maxLength: 60, oninput: e => { src.name = e.target.value; } }), h('span.grow'), iconBtn('undo', 'Undo (Ctrl+Z)', () => this.step(this.past, this.future)), iconBtn('redo', 'Redo (Ctrl+Y)', () => this.step(this.future, this.past)), btn('Cancel', () => this.cancel()), btn('Save object', () => this.save(), { kind: 'primary' })),
       h('div.mk-body', {}, h('div.mk-left.scroll', {}, h('h3', {}, 'Add a shape'), h('div.mk-shapes', {}, Object.keys(NEW).map(k => h('button', { type: 'button', onclick: () => this.add(k) }, icon(k, 20), SHAPE_NAMES[k])), h('button', { type: 'button', onclick: () => this.drawShape() }, icon('extrude', 20), 'Draw a shape'), h('button', { type: 'button', onclick: () => this.importModel() }, icon('model', 20), '3D model')), h('h3', {}, 'Parts'), this.list, h('h3', {}, 'Ask Claude'), h('form.mk-ask', { onsubmit: e => { e.preventDefault(); const t = this.ask.value.trim(); if (t) this.askClaude(t); } }, (this.ask = h('textarea', { rows: 2, placeholder: 'A shelf shaped like an S piece', 'aria-label': 'Describe an object for Claude', onkeydown: e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.target.form.requestSubmit(); } } })), btn('Build it', null, { kind: 'primary', type: 'submit' }))), h('div.mk-mid', {}, this.stage, h('div.mk-tools', {}, this.modes), this.info), this.side));
     this.dlg.querySelector('.mk-ask button').type = 'submit';
-    this.dlg.addEventListener('cancel', e => { e.preventDefault(); if (document.querySelector('.pop')) return; this.cancel(); }); this.dlg.addEventListener('keydown', e => this.key(e)); document.body.append(this.dlg); this.dlg.showModal(); this.setup(); this.rebuild(true); this.panel();
+    this.dlg.addEventListener('cancel', e => { e.preventDefault(); if (document.querySelector('.pop')) return; this.cancel(); }); this.dlg.addEventListener('keydown', e => this.key(e)); this.dlg.addEventListener('keyup', e => { if (e.key === 'Control') this.free(false); }); document.body.append(this.dlg); this.dlg.showModal(); this.setup(); this.rebuild(true); this.panel();
   }
   setup() {
     const r = (this.r = new THREE.WebGLRenderer({ antialias: true })); r.setPixelRatio(Math.min(2, devicePixelRatio)); r.toneMapping = THREE.NeutralToneMapping; r.shadowMap.enabled = true; this.stage.append(r.domElement);
@@ -63,7 +63,10 @@ export class Maker {
   }
   change(fn, quiet) { const b = JSON.stringify(this.o.parts); fn(); this.pushUndo(b); this.rebuild(); if (!quiet) this.panel(); }
   step(from, to) { const s = from.pop(); if (!s) return; to.push(JSON.stringify(this.o.parts)); this.o.parts = JSON.parse(s); this.sel = Math.min(this.sel, this.o.parts.length - 1); this.rebuild(); this.panel(); }
+  /** Ctrl turns off the small steps the handles move in. */
+  free(on) { this.tc.setTranslationSnap(on ? null : store.project.units === 'metric' ? 0.01 : 0.0127); this.tc.setRotationSnap(on ? null : rad(5)); }
   key(e) {
+    if (e.key === 'Control') this.free(true);
     if (/INPUT|TEXTAREA/.test(e.target.tagName)) return; const k = e.key.toLowerCase(), c = e.ctrlKey || e.metaKey; e.stopPropagation();
     if (c && k === 'z') this.step(this.past, this.future); else if (c && k === 'y') this.step(this.future, this.past); else if (c && k === 'd') { this.dup(); } else if (k === 'delete' || k === 'backspace') this.del(); else if ('wes'.includes(k) && !c) this.modes.children['wes'.indexOf(k)].click(); else return; e.preventDefault();
   }

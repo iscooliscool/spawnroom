@@ -198,7 +198,7 @@ export class PlanView {
     if (ev.button === 1 || ev.button === 2 || this.space) { const v = { ...this.view }; this.drag = { pan: true, move: e => { this.view.x = v.x + e.clientX - this.press.x; this.view.y = v.y + e.clientY - this.press.y; this.touch(); } }; return; }
     if (this.app.placing) return;
     const t = this.app.tool;
-    if (t === 'draw') return this.draftClick(ev); if (t === 'measure') { const a = this.tapeSnap(this.press.w); this.tape = { a, b: a }; this.drag = { free: true, move: e => { this.tape.b = this.tapeSnap(this.world(e), e.shiftKey ? this.tape.a : null); this.touch(); } }; return; }
+    if (t === 'draw') return this.draftClick(ev); if (t === 'measure') { const a = this.tapeSnap(this.press.w, null, ev.ctrlKey); this.tape = { a, b: a }; this.drag = { free: true, move: e => { this.tape.b = this.tapeSnap(this.world(e), e.shiftKey ? this.tape.a : null, e.ctrlKey); this.touch(); } }; return; }
     const h = this.at(ev); this.press.hit = h;
     if (t === 'paint') { if (h.type === 'item' || h.type === 'wall' || h.type === 'floor') this.app.paintAt(h.type === 'item' ? { item: h.id } : { type: h.type, i: h.i, part: true }, ev); return; }
     this.pending = h;
@@ -229,16 +229,16 @@ export class PlanView {
 
   /* ---------- dragging ---------- */
   begin(h, ev) {
-    const w0 = this.press.w, snap = e => this.app.settings.snap && !e.altKey, st = store.project.units === 'metric' ? 0.05 : 0.0254 * 3, round = v => Math.round(v / st) * st;
+    const w0 = this.press.w, snap = e => this.app.snaps(e), st = store.project.units === 'metric' ? 0.05 : 0.0254 * 3, round = v => Math.round(v / st) * st;
     if (h.type === 'item' && !store.item(h.id).locked) {
       if (!store.sel.has(h.id)) store.select(h.id, { add: ev.shiftKey }); let id = h.id;
       if (ev.altKey) { const kinds = store.selected.map(s => s.id), copies = this.app.cloneInto(store.selected); store.begin('Copy'); store.live(p => { p.items.push(...copies); }); store.select(copies.map(c => c.id)); id = copies[Math.max(0, kinds.indexOf(h.id))].id; } else store.begin('Move');
       const p0 = store.project, main = store.item(id), sel = store.selected.filter(i => !i.locked), group = new Map(); for (const s of sel) { group.set(s.id, { x: s.x, y: s.y, e: s.elev }); for (const r of riders(p0, s)) group.set(r.id, { x: r.x, y: r.y, e: r.elev }); } const skip = new Set(group.keys()), s0 = { x: main.x, y: main.y, e: main.elev };
-      return { move: e => { const w = this.world(e); store.live(p => { const it = p.items.find(i => i.id === id), s = snapMove(p, it, s0.x + w.x - w0.x, s0.y + w.y - w0.y, { snap: snap(e) || (ev.altKey && this.app.settings.snap), skip }), dx = s.x - s0.x, dy = s.y - s0.y; for (const [k, o] of group) { const q = p.items.find(i => i.id === k); q.x = o.x + dx; q.y = o.y + dy; } if (sel.length === 1) { it.rot = s.rot; settle(p, it, { skip }); for (const [k, o] of group) if (k !== id) p.items.find(i => i.id === k).elev = o.e + it.elev - s0.e; } this.lines = s.guides; }); } };
+      return { move: e => { const w = this.world(e); store.live(p => { const it = p.items.find(i => i.id === id), s = snapMove(p, it, s0.x + w.x - w0.x, s0.y + w.y - w0.y, { snap: snap(e) || (ev.altKey && !e.ctrlKey && this.app.settings.snap), skip }), dx = s.x - s0.x, dy = s.y - s0.y; for (const [k, o] of group) { const q = p.items.find(i => i.id === k); q.x = o.x + dx; q.y = o.y + dy; } if (sel.length === 1) { it.rot = s.rot; settle(p, it, { skip }); for (const [k, o] of group) if (k !== id) p.items.find(i => i.id === k).elev = o.e + it.elev - s0.e; } this.lines = s.guides; }); } };
     }
     if (h.type === 'handle') {
       const it0 = { ...store.item(h.id) };
-      if (h.k === 'rot') { store.begin('Rotate'); const rs = riders(store.project, it0).map(r => ({ id: r.id, x: r.x, y: r.y, rot: r.rot })); return { move: e => { const w = this.world(e); let a = (Math.atan2(w.y - it0.y, w.x - it0.x) * 180) / Math.PI - 90; a = e.shiftKey ? Math.round(a) : Math.round(a / 15) * 15; this.app.turnTo(h.id, a, it0, rs); } }; }
+      if (h.k === 'rot') { store.begin('Rotate'); const rs = riders(store.project, it0).map(r => ({ id: r.id, x: r.x, y: r.y, rot: r.rot })); return { move: e => { const w = this.world(e); let a = (Math.atan2(w.y - it0.y, w.x - it0.x) * 180) / Math.PI - 90; a = e.ctrlKey ? a : e.shiftKey ? Math.round(a) : Math.round(a / 15) * 15; this.app.turnTo(h.id, a, it0, rs); } }; }
       store.begin('Resize'); const k = h.k[0], s = h.k[1] === '+' ? 1 : -1, dir = toWorld({ ...it0, x: 0, y: 0 }, k === 'w' ? s : 0, k === 'd' ? s : 0), fixed = toWorld(it0, k === 'w' ? (-s * it0.w) / 2 : 0, k === 'd' ? (-s * it0.d) / 2 : 0), fine = store.project.units === 'metric' ? 0.01 : 0.0127;
       return { move: e => { const w = this.world(e); let v = (w.x - fixed.x) * dir.x + (w.y - fixed.y) * dir.y; if (snap(e)) v = Math.round(v / fine) * fine; store.live(p => { const i = p.items.find(o => o.id === h.id); resize(p, i, { [k]: Math.max(0.01, v) }); const c = toWorld({ ...i, ...fixed }, k === 'w' ? (s * i.w) / 2 : 0, k === 'd' ? (s * i.d) / 2 : 0); Object.assign(i, c); }); } };
     }
@@ -252,7 +252,8 @@ export class PlanView {
     if (h.type === 'none' || h.type === 'floor') return { free: true, move: e => { this.marquee = { a: w0, b: this.world(e) }; this.touch(); }, done: e => { const m = this.marquee; this.marquee = null; if (!m) return; const x0 = Math.min(m.a.x, m.b.x), x1 = Math.max(m.a.x, m.b.x), y0 = Math.min(m.a.y, m.b.y), y1 = Math.max(m.a.y, m.b.y); store.select(store.project.items.filter(i => !i.hidden && corners(i).every(c => c.x >= x0 && c.x <= x1 && c.y >= y0 && c.y <= y1)).map(i => i.id), { add: e.shiftKey }); } };
     return { free: true, move() {} };
   }
-  tapeSnap(w, square) {
+  tapeSnap(w, square, free) {
+    if (free) return w;
     const p = store.project, r = 10 / this.view.k; let best = null, bd = r; const t = (q, bias = 1) => { const d = dist(q, w) * bias; if (d < bd) { bd = d; best = { x: q.x, y: q.y }; } };
     p.room.points.forEach(q => t(q, 0.6)); p.items.forEach(i => !i.hidden && corners(i).forEach(q => t(q, 0.6))); for (const e of edges(p.room.points)) t(segDist(w, e.a, e.b)); p.items.forEach(i => { if (!i.hidden) { const c = corners(i); c.forEach((q, k) => t(segDist(w, q, c[(k + 1) % 4]))); } });
     const q = best || w; if (square) return Math.abs(q.x - square.x) > Math.abs(q.y - square.y) ? { x: q.x, y: square.y } : { x: square.x, y: q.y }; return q;
@@ -263,8 +264,8 @@ export class PlanView {
   stopDraft() { this.draft = null; this.touch(); }
   draftPoint(ev) {
     const d = this.draft, w = this.world(ev), metric = store.project.units === 'metric', st = metric ? 0.05 : 0.0254, q = { ...w }, last = d.pts[d.pts.length - 1], first = d.pts[0]; d.close = d.pts.length > 2 && dist(w, first) * this.view.k < 13; if (d.close) return { ...first };
-    if (!last) return ev.altKey ? q : { x: Math.round(q.x / st) * st, y: Math.round(q.y / st) * st };
-    let a = Math.atan2(w.y - last.y, w.x - last.x), L = dist(w, last); if (!ev.altKey) { const s = Math.PI / 12, k = Math.round(a / (Math.PI / 2)) * (Math.PI / 2); a = Math.abs(a - k) < 0.22 ? k : Math.round(a / s) * s; const c = Math.cos(a), n = Math.sin(a); L = (w.x - last.x) * c + (w.y - last.y) * n; if (d.pts.length > 1) for (const [v, k2] of [[first.x - last.x, c], [first.y - last.y, n]]) if (Math.abs(k2) > 0.99 && Math.abs(L - v / k2) * this.view.k < 11) L = v / k2; L = d.pts.length > 1 && Math.abs(L * c + last.x - first.x) < 1e-6 ? L : Math.abs(L * n + last.y - first.y) < 1e-6 && d.pts.length > 1 ? L : Math.round(L / st) * st; }
+    if (!last) return !this.app.snaps(ev) ? q : { x: Math.round(q.x / st) * st, y: Math.round(q.y / st) * st };
+    let a = Math.atan2(w.y - last.y, w.x - last.x), L = dist(w, last); if (this.app.snaps(ev)) { const s = Math.PI / 12, k = Math.round(a / (Math.PI / 2)) * (Math.PI / 2); a = Math.abs(a - k) < 0.22 ? k : Math.round(a / s) * s; const c = Math.cos(a), n = Math.sin(a); L = (w.x - last.x) * c + (w.y - last.y) * n; if (d.pts.length > 1) for (const [v, k2] of [[first.x - last.x, c], [first.y - last.y, n]]) if (Math.abs(k2) > 0.99 && Math.abs(L - v / k2) * this.view.k < 11) L = v / k2; L = d.pts.length > 1 && Math.abs(L * c + last.x - first.x) < 1e-6 ? L : Math.abs(L * n + last.y - first.y) < 1e-6 && d.pts.length > 1 ? L : Math.round(L / st) * st; }
     const t = d.typed && parseLen(d.typed, bareUnit(store.project.units, true)); if (t > 0) L = t; return { x: last.x + Math.cos(a) * L, y: last.y + Math.sin(a) * L };
   }
   draftMove(ev) { if (!this.draft) this.startDraft(); this.draft.next = this.draftPoint(ev); this.canvas.style.cursor = 'crosshair'; this.touch(); }
@@ -286,8 +287,8 @@ export class PlanView {
   /* ---------- adding new things ---------- */
   hoverGhost(ev) {
     const pl = this.app.placing, p = store.project, w = this.world(ev); if (!pl) return; this.canvas.style.cursor = 'copy';
-    if (pl.opening) { const n = nearestWall(p.room, w); this.ghost = n.d * this.view.k < 60 ? { opening: true, wall: n.e.i, along: n.along, y: null } : null; this.touch(); return; }
-    const it = makeItem(p, pl.kind, { rot: pl.rot || 0, ...(pl.over || {}) }), s = snapMove(p, it, w.x, w.y, { snap: this.app.settings.snap && !ev.altKey, turn: !pl.turned, reach: 0.2 }); Object.assign(it, { x: s.x, y: s.y, rot: s.rot }); settle(p, it, { fresh: true }); this.ghost = { it }; this.lines = s.guides; this.touch();
+    if (pl.opening) { const n = nearestWall(p.room, w); this.ghost = n.d * this.view.k < 60 ? { opening: true, wall: n.e.i, along: n.along, y: null, snap: this.app.snaps(ev) } : null; this.touch(); return; }
+    const it = makeItem(p, pl.kind, { rot: pl.rot || 0, ...(pl.over || {}) }), s = snapMove(p, it, w.x, w.y, { snap: this.app.snaps(ev), turn: !pl.turned, reach: 0.2 }); Object.assign(it, { x: s.x, y: s.y, rot: s.rot }); settle(p, it, { fresh: true }); this.ghost = { it }; this.lines = s.guides; this.touch();
   }
   placeGhost(ev) { this.hoverGhost(ev); const g = this.ghost; this.ghost = null; this.lines = null; if (g) this.app.finishPlacing(g, ev); this.touch(); }
 }

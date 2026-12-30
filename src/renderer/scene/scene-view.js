@@ -279,8 +279,8 @@ export class SceneView {
     if (drag) { this.pending = drag; this.controls.enabled = false; this.canvas.setPointerCapture(ev.pointerId); } else this.nav.retarget();
   }
   move(ev) {
-    const p = this.press; if (!this.nav.looking) this.lastEv = { clientX: ev.clientX, clientY: ev.clientY, altKey: ev.altKey, shiftKey: ev.shiftKey };
-    if (p && !p.moved && Math.hypot(ev.clientX - p.x, ev.clientY - p.y) > 4) { p.moved = true; if (this.pending) { this.drag = this.begin(this.pending, { clientX: p.x, clientY: p.y, altKey: ev.altKey, shiftKey: ev.shiftKey }); this.pending = null; } }
+    const p = this.press; if (!this.nav.looking) this.lastEv = { clientX: ev.clientX, clientY: ev.clientY, altKey: ev.altKey, shiftKey: ev.shiftKey, ctrlKey: ev.ctrlKey };
+    if (p && !p.moved && Math.hypot(ev.clientX - p.x, ev.clientY - p.y) > 4) { p.moved = true; if (this.pending) { this.drag = this.begin(this.pending, { clientX: p.x, clientY: p.y, altKey: ev.altKey, shiftKey: ev.shiftKey, ctrlKey: ev.ctrlKey }); this.pending = null; } }
     if (this.walking) { if (p?.look && document.pointerLockElement !== this.canvas) { this.look((ev.clientX - (p.lx ?? p.x)) * 1.4, (ev.clientY - (p.ly ?? p.y)) * 1.4); p.lx = ev.clientX; p.ly = ev.clientY; } return; }
     if (p?.b === 2) {
       if (!p.moved) return; const held = document.pointerLockElement === this.canvas;
@@ -323,7 +323,7 @@ export class SceneView {
     const h0 = onWall ? null : this.plane(ev, d.point.y), wall0 = onWall ? nearestWall(p0.room, main).e.i : -1, w0 = onWall ? this.onWallPlane(ev, wall0) : null, dy = w0 ? main.elev - w0.y : 0, da = w0 ? (() => { const e = edges(p0.room.points)[wall0]; return (main.x - e.a.x) * e.dx + (main.y - e.a.y) * e.dy - w0.along; })() : 0;
     return {
       move: e2 => {
-        const free = e2.altKey && !ev.altKey, snap = this.app.settings.snap && !free;
+        const free = e2.ctrlKey || (e2.altKey && !ev.altKey), snap = this.app.settings.snap && !free;
         if (onWall) {
           const hit = this.pick(e2, { items: false }), wi = hit?.type === 'wall' ? hit.i : nearestWall(store.project.room, main).e.i, h = this.onWallPlane(e2, wi); if (!h) return;
           store.live(p => { const it = p.items.find(i => i.id === main.id), e = edges(p.room.points)[wi], a = h.along + (wi === wall0 ? da : 0), s = snapMove(p, it, e.a.x + e.dx * a + e.nx * it.d / 2, e.a.y + e.dy * a + e.ny * it.d / 2, { snap, skip }); Object.assign(it, { x: s.x, y: s.y, rot: s.rot }); let el = h.y + dy; if (snap) for (const o of p.items) if (o.id !== it.id && Math.abs(o.elev - el) < 0.04 && defOf(p, o.kind).mount === 'wall') el = o.elev; it.elev = clamp(el, 0, Math.max(0, p.room.height - it.h)); });
@@ -342,7 +342,7 @@ export class SceneView {
   dragOpening(d, ev) {
     store.selectPart({ type: 'opening', id: d.id }); store.begin('Move opening');
     const o0 = store.project.room.openings.find(o => o.id === d.id), h0 = this.onWallPlane(ev, o0.wall), from = { off: o0.offset, sill: o0.sill };
-    return { move: e2 => { const o = store.project.room.openings.find(q => q.id === d.id), hit = this.pick(e2, { items: false }), wi = hit?.type === 'wall' ? hit.i : o.wall, h = this.onWallPlane(e2, wi); if (h) store.live(p => this.app.moveOpening(p, d.id, wi, h.along - h0.along + from.off, o.kind === 'window' ? from.sill + h.y - h0.y : null)); } };
+    return { move: e2 => { const o = store.project.room.openings.find(q => q.id === d.id), hit = this.pick(e2, { items: false }), wi = hit?.type === 'wall' ? hit.i : o.wall, h = this.onWallPlane(e2, wi); if (h) store.live(p => this.app.moveOpening(p, d.id, wi, h.along - h0.along + from.off, o.kind === 'window' ? from.sill + h.y - h0.y : null, this.app.snaps(e2))); } };
   }
 
   /* ---------- handles ---------- */
@@ -383,11 +383,11 @@ export class SceneView {
   sizeDrag(id, k) {
     store.begin('Resize'); const it = { ...store.item(id) }, q = toWorld({ ...it, x: 0, y: 0 }, k === 'w' ? 1 : 0, k === 'd' ? 1 : 0), dir = k === 'h' ? UP.clone() : new V3(q.x, 0, q.y), o = new V3(it.x, it.elev + it.h / 2, it.y), hung = defOf(store.project, it.kind).mount === 'ceiling'; let t0 = null;
     const back = toWorld(it, k === 'w' ? -it.w / 2 : 0, k === 'd' ? -it.d / 2 : 0);
-    return { move: ev => { const t = this.along(ev, o, dir); if (t === null) return; t0 ??= t; let v = it[k] + (t - t0) * (hung && k === 'h' ? -1 : 1); if (this.app.settings.snap && !ev.altKey) { const s = store.project.units === 'metric' ? 0.01 : 0.0127; v = Math.round(v / s) * s; } store.live(p => { const i = p.items.find(x => x.id === id); resize(p, i, { [k]: Math.max(0.01, v) }); if (k !== 'h') { const c = toWorld({ ...i, x: back.x, y: back.y }, k === 'w' ? i.w / 2 : 0, k === 'd' ? i.d / 2 : 0); if (!wallBehind(p.room, it) || k === 'w') Object.assign(i, c); } }); } };
+    return { move: ev => { const t = this.along(ev, o, dir); if (t === null) return; t0 ??= t; let v = it[k] + (t - t0) * (hung && k === 'h' ? -1 : 1); if (this.app.snaps(ev)) { const s = store.project.units === 'metric' ? 0.01 : 0.0127; v = Math.round(v / s) * s; } store.live(p => { const i = p.items.find(x => x.id === id); resize(p, i, { [k]: Math.max(0.01, v) }); if (k !== 'h') { const c = toWorld({ ...i, x: back.x, y: back.y }, k === 'w' ? i.w / 2 : 0, k === 'd' ? i.d / 2 : 0); if (!wallBehind(p.room, it) || k === 'w') Object.assign(i, c); } }); } };
   }
-  turnDrag(id) { store.begin('Rotate'); const base = store.item(id).elev, rs = riders(store.project, store.item(id)).map(r => ({ id: r.id, x: r.x, y: r.y, rot: r.rot })), it0 = { ...store.item(id) }; return { move: ev => { const h = this.plane(ev, base); if (!h) return; let a = (Math.atan2(h.z - it0.y, h.x - it0.x) * 180) / Math.PI - 90; a = ev.shiftKey ? Math.round(a) : Math.round(a / 15) * 15; this.app.turnTo(id, a, it0, rs); } }; }
-  raiseDrag(id) { store.begin('Raise'); const it = { ...store.item(id) }, rs = riders(store.project, it).map(r => ({ id: r.id, e: r.elev })), o = new V3(it.x, it.elev, it.y); let t0 = null; return { move: ev => { const t = this.along(ev, o, UP); if (t === null) return; t0 ??= t; store.live(p => { const i = p.items.find(x => x.id === id); let e = clamp(it.elev + t - t0, 0, Math.max(0, p.room.height - i.h)); if (e < 0.03) e = 0; i.elev = e; i.raised = e > 0; for (const r of rs) p.items.find(x => x.id === r.id).elev = r.e + e - it.elev; }); } }; }
-  wallDrag(i) { store.begin('Move wall'); const p0 = store.project.room.points.map(p => ({ ...p })), e = edges(p0)[i], o = new V3((e.a.x + e.b.x) / 2, 1, (e.a.y + e.b.y) / 2), dir = new V3(e.nx, 0, e.ny); let t0 = null; return { move: ev => { const t = this.along(ev, o, dir); if (t === null) return; t0 ??= t; let by = t - t0; if (this.app.settings.snap && !ev.altKey) { const s = store.project.units === 'metric' ? 0.05 : 0.0254; by = Math.round(by / s) * s; } store.live(p => editRoom(p, r => tryPoints(r, slideWall(p0, i, by)))); } }; }
+  turnDrag(id) { store.begin('Rotate'); const base = store.item(id).elev, rs = riders(store.project, store.item(id)).map(r => ({ id: r.id, x: r.x, y: r.y, rot: r.rot })), it0 = { ...store.item(id) }; return { move: ev => { const h = this.plane(ev, base); if (!h) return; let a = (Math.atan2(h.z - it0.y, h.x - it0.x) * 180) / Math.PI - 90; a = ev.ctrlKey ? a : ev.shiftKey ? Math.round(a) : Math.round(a / 15) * 15; this.app.turnTo(id, a, it0, rs); } }; }
+  raiseDrag(id) { store.begin('Raise'); const it = { ...store.item(id) }, rs = riders(store.project, it).map(r => ({ id: r.id, e: r.elev })), o = new V3(it.x, it.elev, it.y); let t0 = null; return { move: ev => { const t = this.along(ev, o, UP); if (t === null) return; t0 ??= t; store.live(p => { const i = p.items.find(x => x.id === id); let e = clamp(it.elev + t - t0, 0, Math.max(0, p.room.height - i.h)); if (e < 0.03 && !ev.ctrlKey) e = 0; i.elev = e; i.raised = e > 0; for (const r of rs) p.items.find(x => x.id === r.id).elev = r.e + e - it.elev; }); } }; }
+  wallDrag(i) { store.begin('Move wall'); const p0 = store.project.room.points.map(p => ({ ...p })), e = edges(p0)[i], o = new V3((e.a.x + e.b.x) / 2, 1, (e.a.y + e.b.y) / 2), dir = new V3(e.nx, 0, e.ny); let t0 = null; return { move: ev => { const t = this.along(ev, o, dir); if (t === null) return; t0 ??= t; let by = t - t0; if (this.app.snaps(ev)) { const s = store.project.units === 'metric' ? 0.05 : 0.0254; by = Math.round(by / s) * s; } store.live(p => editRoom(p, r => tryPoints(r, slideWall(p0, i, by)))); } }; }
   guides(list) { if (this.guideLines) { this.scene.remove(this.guideLines); this.guideLines = null; } if (list?.length) { const g = new THREE.Group(); for (const l of list) { const m = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new V3(l.x0, 0.012, l.y0), new V3(l.x1, 0.012, l.y1)]), new THREE.LineBasicMaterial({ color: '#4fe0ff', depthTest: false, transparent: true, toneMapped: false })); m.renderOrder = 55; g.add(m); } this.guideLines = g; this.scene.add(g); } this.touch(); }
   placeLabels() {
     const tags = this.walking ? [] : this.tags || []; while (this.labels.children.length > tags.length) this.labels.lastChild.remove(); while (this.labels.children.length < tags.length) this.labels.append(document.createElement('span'));
@@ -397,12 +397,12 @@ export class SceneView {
   /* ---------- adding new things ---------- */
   hoverGhost(ev) {
     const pl = this.app.placing, p = store.project; if (!pl) return;
-    if (pl.opening) { const h = this.pick(ev, { items: false }), i = h?.type === 'wall' ? h.i : -1; if (i < 0) return this.setGhost(null); const w = this.onWallPlane(ev, i); this.setGhost({ opening: true, wall: i, along: w.along, y: w.y }); return; }
+    if (pl.opening) { const h = this.pick(ev, { items: false }), i = h?.type === 'wall' ? h.i : -1; if (i < 0) return this.setGhost(null); const w = this.onWallPlane(ev, i); this.setGhost({ opening: true, wall: i, along: w.along, y: w.y, snap: this.app.snaps(ev) }); return; }
     const it = makeItem(p, pl.kind, { rot: pl.rot || 0, ...(pl.over || {}) }), def = defOf(p, pl.kind); let x, y;
     if (def.mount === 'wall') { const h = this.pick(ev, { items: false }); if (h?.type === 'wall') { x = h.point.x; y = h.point.z; it.elev = clamp(h.point.y - it.h / 2, 0, Math.max(0, p.room.height - it.h)); } else { const g = this.plane(ev, 0); if (!g) return; x = g.x; y = g.z; } }
     else if (def.mount === 'surface') { const h = this.pick(ev); if (h) { x = h.point.x; y = h.point.z; } else { const g = this.plane(ev, 0); if (!g) return; x = g.x; y = g.z; } }
     else { const g = this.plane(ev, def.mount === 'ceiling' && this.within ? p.room.height : 0); if (!g) return; x = g.x; y = g.z; }
-    const s = snapMove(p, it, x, y, { snap: this.app.settings.snap && !ev.altKey, turn: !pl.turned, reach: 0.2 }); Object.assign(it, { x: s.x, y: s.y, rot: s.rot }); settle(p, it, { fresh: true }); this.setGhost({ it }); this.guides(s.guides);
+    const s = snapMove(p, it, x, y, { snap: this.app.snaps(ev), turn: !pl.turned, reach: 0.2 }); Object.assign(it, { x: s.x, y: s.y, rot: s.rot }); settle(p, it, { fresh: true }); this.setGhost({ it }); this.guides(s.guides);
   }
   setGhost(g) {
     if (this.ghostMesh) { this.scene.remove(this.ghostMesh); if (this.ghostMesh.isGroup) disposeGroup(this.ghostMesh); this.ghostMesh = null; }
